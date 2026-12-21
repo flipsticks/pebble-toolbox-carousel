@@ -1,0 +1,13 @@
+# Pebble/Waf build products
+build/
+dist/
+.lock-waf*
+node_modules/
+
+# Emulator session logs (verified screenshots remain tracked)
+screenshots/*.log
+
+# Host/editor noise
+.DS_Store
+*.swp
+*.tmp

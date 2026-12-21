@@ -1,0 +1,3533 @@
+#include <pebble.h>
+
+#include "stopwatch_model.h"
+#include "timer_model.h"
+#include "tally_model.h"
+#include "pomodoro_model.h"
+#include "dice_model.h"
+#include "compass_logic.h"
+#include "metronome_model.h"
+#include "interval_model.h"
+#include "tip_model.h"
+#include "world_clock_model.h"
+#include "logic.h"
+#include "settings.h"
+#include "motion.h"
+#include "utility_ui.h"
+
+#include <inttypes.h>
+#include <string.h>
+
+typedef enum {
+  TILE_TIMER = 0,
+  TILE_FLASHLIGHT = 1,
+  TILE_STOPWATCH = 2,
+  TILE_TALLY = 3,
+  TILE_POMODORO = 4,
+  TILE_DICE = 5,
+  TILE_COMPASS = 6,
+  TILE_PHONE = 7,
+  TILE_METRONOME = 8,
+  TILE_INTERVAL = 9,
+  TILE_TIP = 10,
+  TILE_WORLD_CLOCK = 11,
+  TILE_COUNT = 12,
+} TileId;
+typedef enum {
+  SCREEN_PREVIEW = 0,
+  SCREEN_TIMER_MENU,
+  SCREEN_TIMER_CUSTOM_MIN,
+  SCREEN_TIMER_CUSTOM_SEC,
+  SCREEN_TIMER_LIVE,
+  SCREEN_TIMER_DONE,
+  SCREEN_FLASHLIGHT,
+  SCREEN_STOPWATCH,
+  SCREEN_STOPWATCH_REVIEW,
+  SCREEN_STOPWATCH_SUMMARY,
+  SCREEN_TALLY,
+  SCREEN_POMODORO,
+  SCREEN_DICE,
+  SCREEN_COMPASS,
+  SCREEN_PHONE,
+  SCREEN_METRONOME,
+  SCREEN_INTERVAL,
+  SCREEN_TIP,
+  SCREEN_WORLD_CLOCK,
+} ScreenId;
+
+#define MOTION_FRAME_MS 33
+typedef enum {
+  MOTION_NONE,
+  MOTION_SLIDE,
+  MOTION_POGO,
+  MOTION_PUNCH,
+  MOTION_LINGER_TUG,
+  MOTION_LINGER_SNAP,
+  MOTION_RETURN_CAROUSEL,
+  MOTION_EXIT,
+} MotionKind;
+
+typedef struct {
+  ScreenId screen;
+  TileId tile;
+  bool flashlight_on;
+  uint8_t lantern_color;
+} ScreenLayerData;
+
+// Precomputed unit-circle tables (scaled by 1000) eliminate runtime trig in draw hot loops.
+static const int16_t s_circle_cos[32] = {
+  1000, 981, 924, 831, 707, 556, 383, 195, 0, -195, -383, -556, -707, -831, -924, -981,
+  -1000, -981, -924, -831, -707, -556, -383, -195, 0, 195, 383, 556, 707, 831, 924, 981
+};
+static const int16_t s_circle_sin[32] = {
+  0, 195, 383, 556, 707, 831, 924, 981, 1000, 981, 924, 831, 707, 556, 383, 195,
+  0, -195, -383, -556, -707, -831, -924, -981, -1000, -981, -924, -831, -707, -556, -383, -195
+};
+static const int16_t s_bezel_sin[12] = {0, 500, 866, 1000, 866, 500, 0, -500, -866, -1000, -866, -500};
+static const int16_t s_bezel_cos[12] = {1000, 866, 500, 0, -500, -866, -1000, -866, -500, 0, 500, 866};
+
+static Window *s_window;
+static Layer *s_canvas;
+static Layer *s_previous_canvas;
+static Layer *s_previous_clip;
+static GPath *s_splash_ring;
+static GPath *s_splash_body;
+static GPath *s_tri_path;
+static GPath *s_d4_path;
+static GPath *s_d10_path;
+static GPath *s_d20_path;
+static GPoint s_ring_points[32];
+static GPoint s_body_points[6];
+static GPoint s_tri_points[3];
+static const GPoint s_d4_points[3] = {{0, -58}, {62, 52}, {-62, 52}};
+static const GPoint s_d10_points[6] = {{0, -62}, {56, -14}, {44, 24}, {0, 62}, {-44, 24}, {-56, -14}};
+static const GPoint s_d20_points[6] = {{0, -60}, {52, -30}, {52, 30}, {0, 60}, {-52, 30}, {-52, -30}};
+static GFont s_font_14_bold;
+static GFont s_font_28_bold;
+static TimerModel s_timer;
+static StopwatchModel s_stopwatch;
+static TallyModel s_tally;
+static PomodoroModel s_pomo;
+static DiceModel s_dice;
+static MetronomeModel s_metro;
+static IntervalModel s_interval;
+static TipModel s_tip;
+static WorldClockModel s_wc;
+static FlipSettings s_settings;
+static ScreenId s_screen = SCREEN_PREVIEW;
+static TileId s_tile = TILE_TIMER;
+static ButtonId s_forward_button = BUTTON_ID_DOWN;
+static AppTimer *s_dwell_timer;
+static AppTimer *s_refresh_timer;
+static AppTimer *s_motion_timer;
+static AppTimer *s_feedback_timer;
+static AppTimer *s_alert_timer;
+static AppTimer *s_metro_timer;
+static AppTimer *s_rail_timer;
+static AppTimer *s_entry_timer;
+
+enum {
+  DIRTY_TALLY    = 1u << 0,
+  DIRTY_METRO    = 1u << 1,
+  DIRTY_TIP      = 1u << 2,
+  DIRTY_WC       = 1u << 3,
+  DIRTY_LANTERN  = 1u << 4,
+};
+static uint16_t s_persist_dirty;
+static int64_t s_metro_next_beat_ms;
+static int64_t s_entry_started;
+static uint16_t s_entry_duration;
+static TileId s_entry_tile;
+static bool s_entry_active;
+
+static uint16_t s_dwell_generation;
+static bool s_dwell_suppressed;
+static int8_t s_motion_direction;
+static MotionKind s_motion_kind;
+static uint16_t s_motion_elapsed;
+static uint16_t s_motion_duration;
+static int64_t s_motion_started;
+static TileId s_motion_old_tile;
+static bool s_motion_has_previous;
+static bool s_launch_reveal;
+static bool s_linger_snapping;
+static bool s_exiting;
+static bool s_exit_persisted;
+static bool s_flashlight_on;
+static bool s_in_focus = true;
+static uint8_t s_menu_row;
+static uint8_t s_custom_minutes;
+static uint8_t s_custom_seconds;
+static uint8_t s_lap_scroll;
+static ScreenId s_review_return = SCREEN_STOPWATCH;
+static ScreenId s_timer_return = SCREEN_TIMER_MENU;
+static TileId s_timer_return_tile = TILE_TIMER;
+static int32_t s_last_timer_sec = -1;
+static int32_t s_last_pomo_sec = -1;
+static int32_t s_last_interval_sec = -1;
+static int32_t s_last_wc_min = -1;
+static int64_t s_stopwatch_best_lap;
+static uint8_t s_stopwatch_best_count;
+static uint8_t s_rail_held_mask;
+static int64_t s_rail_release_ms[3];
+static bool s_direction_pressed_here[NUM_BUTTONS];
+static uint8_t s_lantern_color;
+static const uint32_t s_lantern_colors[] = {0xFFFFFF, 0xFFFFAA, 0xFF0000};
+typedef enum { FEEDBACK_NONE, FEEDBACK_MENU, FEEDBACK_FIELD, FEEDBACK_FIELD_SWITCH,
+               FEEDBACK_LAP, FEEDBACK_REVIEW, FEEDBACK_LANTERN, FEEDBACK_DICE } Feedback;
+static Feedback s_feedback;
+static int16_t s_feedback_y;
+static int8_t s_feedback_direction;
+static uint8_t s_lantern_old_color;
+static uint8_t s_dice_anim_v1;
+static uint8_t s_dice_anim_v2;
+static CompassHeadingData s_compass_data;
+static bool s_compass_subscribed;
+static bool s_compass_locked;
+static int32_t s_compass_lock_cw_trig;
+static int64_t s_feedback_started;
+static uint16_t s_feedback_duration;
+static uint16_t s_feedback_elapsed;
+static int64_t s_error_until_ms;
+static char s_error_text[52];
+static const uint32_t s_pulse_vibe_segments[] = {300, 200, 300, 200, 300};
+static const uint32_t s_triple_vibe_segments[] = {180, 100, 180, 100, 180};
+static const uint32_t s_metro_vibe_strong[] = {24};
+static const uint32_t s_metro_vibe_soft[] = {14};
+
+static int8_t s_phone_battery = -1;
+static uint8_t s_phone_charging;
+static uint8_t s_phone_can_ring;
+static uint8_t s_phone_ringing;
+static bool s_bt_connected;
+static char s_phone_status[24] = "WAITING";
+static bool s_dice_accel_subscribed;
+#ifdef PBL_TOUCH
+static bool s_touch_subscribed;
+static bool s_touch_active;
+static int16_t s_touch_x0;
+static int16_t s_touch_y0;
+#endif
+
+static void enter_screen_direction(ScreenId screen, int8_t direction);
+static void enter_screen(ScreenId screen);
+static void start_preview_dwell(void);
+static void schedule_refresh(void);
+static void cancel_motion(void);
+static void complete_motion(void);
+static void start_preview_motion(MotionKind kind, uint16_t duration);
+static void start_launch_motion(void);
+static void enter_custom_editor(void);
+static void feedback_start(Feedback feedback, uint16_t duration, int8_t direction);
+static void complete_exit(void);
+static void motion_tick(void *context);
+static void metronome_stop(void);
+static void metronome_start(void);
+static void touch_sync(void);
+static bool send_watch_request(uint32_t key, int32_t value);
+static void update_app_glance(void);
+static void stop_active_services(void);
+static void flush_dirty_persist(void);
+static void stop_entry_anim(void);
+static void start_entry_anim(TileId tile, int64_t delay_ms);
+static uint16_t entry_anim_progress(TileId tile);
+static void entry_anim_tick(void *context);
+
+static void draw_text(GContext *ctx, const char *text, GFont font, GRect frame,
+                      GTextAlignment alignment, GColor color) {
+  graphics_context_set_text_color(ctx, color);
+  graphics_draw_text(ctx, text, font, frame, GTextOverflowModeTrailingEllipsis, alignment, NULL);
+}
+
+static void stop_app_timer(AppTimer **timer) {
+  if (*timer) {
+    app_timer_cancel(*timer);
+    *timer = NULL;
+  }
+}
+
+static ScreenLayerData *screen_layer_data(Layer *layer) {
+  return (ScreenLayerData *)layer_get_data(layer);
+}
+
+static const char *tile_name(TileId tile) {
+  switch (tile) {
+    case TILE_TIMER: return "TIMER";
+    case TILE_FLASHLIGHT: return "FLASHLIGHT";
+    case TILE_STOPWATCH: return "STOPWATCH";
+    case TILE_TALLY: return "TALLY";
+    case TILE_POMODORO: return "POMODORO";
+    case TILE_DICE: return "DICE";
+    case TILE_COMPASS: return "COMPASS";
+    case TILE_PHONE: return "FIND PHONE";
+    case TILE_METRONOME: return "METRONOME";
+    case TILE_INTERVAL: return "INTERVAL";
+    case TILE_TIP: return "TIP SPLIT";
+    case TILE_WORLD_CLOCK: return "WORLD CLOCK";
+    default: return "TIMER";
+  }
+}
+
+static bool tile_enabled(TileId tile) {
+  return (s_settings.enabled_mask & (uint16_t)(1u << tile)) != 0;
+}
+
+static TileId first_enabled_tile(void) {
+  for (uint8_t i = 0; i < TILE_COUNT; ++i) {
+    TileId tile = (TileId)s_settings.tile_order[i];
+    if (tile_enabled(tile)) return tile;
+  }
+  return TILE_TIMER;
+}
+
+static TileId adjacent_enabled_tile(TileId current, int direction) {
+  int current_position = 0;
+  for (uint8_t i = 0; i < TILE_COUNT; ++i) {
+    if (s_settings.tile_order[i] == (uint8_t)current) current_position = i;
+  }
+  for (uint8_t step = 1; step <= TILE_COUNT; ++step) {
+    int position = (current_position + direction * step + TILE_COUNT * 2) % TILE_COUNT;
+    TileId candidate = (TileId)s_settings.tile_order[position];
+    if (tile_enabled(candidate)) return candidate;
+  }
+  return current;
+}
+
+static void apply_timer_vibration(void) {
+  switch ((FlipVibration)s_settings.vibration) {
+    case FLIP_VIBE_NONE: break;
+    case FLIP_VIBE_LONG: vibes_long_pulse(); break;
+    case FLIP_VIBE_DOUBLE: vibes_double_pulse(); break;
+    case FLIP_VIBE_TRIPLE: vibes_enqueue_custom_pattern((VibePattern) {
+      .durations = s_triple_vibe_segments,
+      .num_segments = ARRAY_LENGTH(s_triple_vibe_segments),
+    }); break;
+    case FLIP_VIBE_SYSTEM:
+    default:
+      // Pebble does not expose the companion app's alarm pattern. Pulse is the fallback.
+      vibes_enqueue_custom_pattern((VibePattern) {
+        .durations = s_pulse_vibe_segments,
+        .num_segments = ARRAY_LENGTH(s_pulse_vibe_segments),
+      });
+      break;
+  }
+}
+
+static void speaker_play_timer_chime(void) {
+#ifdef PBL_SPEAKER
+  if (!s_settings.speaker_chime) return;
+  static const SpeakerNote chime[] = {
+      {72, SpeakerWaveformTriangle, 100, 0, 0},
+      {76, SpeakerWaveformTriangle, 100, 0, 0},
+      {79, SpeakerWaveformTriangle, 100, 0, 0},
+      {84, SpeakerWaveformSine, 220, 0, 0},
+  };
+  speaker_play_notes(chime, ARRAY_LENGTH(chime), s_settings.speaker_volume);
+#endif
+}
+
+static void speaker_play_interval_cue(bool to_work) {
+#ifdef PBL_SPEAKER
+  if (!s_settings.speaker_chime) return;
+  static const SpeakerNote work_notes[] = {
+      {72, SpeakerWaveformTriangle, 80, 0, 0},
+      {79, SpeakerWaveformSine, 150, 0, 0},
+  };
+  static const SpeakerNote rest_notes[] = {
+      {76, SpeakerWaveformTriangle, 90, 0, 0},
+      {67, SpeakerWaveformSine, 160, 0, 0},
+  };
+  if (to_work) speaker_play_notes(work_notes, ARRAY_LENGTH(work_notes), s_settings.speaker_volume);
+  else speaker_play_notes(rest_notes, ARRAY_LENGTH(rest_notes), s_settings.speaker_volume);
+#else
+  (void)to_work;
+#endif
+}
+
+static void speaker_play_dice_fanfare(bool crit) {
+#ifdef PBL_SPEAKER
+  if (!s_settings.speaker_chime) return;
+  static const SpeakerNote crit_notes[] = {
+      {79, SpeakerWaveformTriangle, 80, 0, 0},
+      {83, SpeakerWaveformTriangle, 80, 0, 0},
+      {86, SpeakerWaveformSine, 180, 0, 0},
+  };
+  static const SpeakerNote fumble_notes[] = {
+      {63, SpeakerWaveformSawtooth, 130, 0, 0},
+      {60, SpeakerWaveformSawtooth, 220, 0, 0},
+  };
+  if (crit) speaker_play_notes(crit_notes, ARRAY_LENGTH(crit_notes), s_settings.speaker_volume);
+  else speaker_play_notes(fumble_notes, ARRAY_LENGTH(fumble_notes), s_settings.speaker_volume);
+#else
+  (void)crit;
+#endif
+}
+
+static void alert_tick(void *context) {
+  s_alert_timer = NULL;
+  bool timer_alert = (s_screen == SCREEN_TIMER_DONE && s_timer.state == TIMER_EXPIRED);
+  bool pomo_alert = (s_screen == SCREEN_POMODORO &&
+                     (s_pomo.state == POMO_WORK_DONE || s_pomo.state == POMO_BREAK_DONE));
+  bool interval_alert = (s_screen == SCREEN_INTERVAL && s_interval.state == INTERVAL_COMPLETE);
+  if (!timer_alert && !pomo_alert && !interval_alert) return;
+  if (s_settings.vibration != FLIP_VIBE_NONE) apply_timer_vibration();
+  speaker_play_timer_chime();
+  if (s_settings.vibration != FLIP_VIBE_NONE || s_settings.speaker_chime) {
+    s_alert_timer = app_timer_register(2300, alert_tick, NULL);
+  }
+}
+
+static void start_timer_alert(void) {
+  stop_app_timer(&s_alert_timer);
+  alert_tick(NULL);
+}
+
+static void stop_timer_alert(void) {
+  stop_app_timer(&s_alert_timer);
+  vibes_cancel();
+#ifdef PBL_SPEAKER
+  speaker_stop();
+#endif
+}
+
+static void dice_roll_start(int8_t direction);
+
+static void dice_tap_handler(AccelAxisType axis, int32_t direction) {
+  (void)axis;
+  if (s_exiting || !s_in_focus || s_screen != SCREEN_DICE || s_feedback == FEEDBACK_DICE) return;
+  dice_roll_start(direction >= 0 ? 1 : -1);
+}
+
+static void dice_accel_enable(void) {
+  if (!s_dice_accel_subscribed && s_in_focus) {
+    accel_tap_service_subscribe(dice_tap_handler);
+    s_dice_accel_subscribed = true;
+  }
+}
+
+static void dice_accel_disable(void) {
+  if (s_dice_accel_subscribed) {
+    accel_tap_service_unsubscribe();
+    s_dice_accel_subscribed = false;
+  }
+}
+
+static void metronome_beat_tick(void *context) {
+  s_metro_timer = NULL;
+  if (!s_metro.running || !s_in_focus || s_exiting || s_screen != SCREEN_METRONOME) {
+    s_metro.running = 0;
+    return;
+  }
+  bool downbeat = (s_metro.beat == 0);
+  if (s_metro.mode != METRO_AUDIO_VIBE) {
+#ifdef PBL_SPEAKER
+    speaker_play_tone(downbeat ? 880 : 660, 22, s_settings.speaker_volume, SpeakerWaveformTriangle);
+#endif
+  }
+  if (s_metro.mode != METRO_AUDIO_SPEAKER) {
+    vibes_enqueue_custom_pattern((VibePattern){
+        .durations = downbeat ? s_metro_vibe_strong : s_metro_vibe_soft,
+        .num_segments = 1,
+    });
+  }
+  if (s_canvas) layer_mark_dirty(s_canvas);
+  metronome_model_step_beat(&s_metro);
+  uint32_t interval = metronome_model_interval_ms(s_metro.bpm);
+  int64_t now_ms = stopwatch_now_ms();
+  s_metro_next_beat_ms += (int64_t)interval;
+  if (s_metro_next_beat_ms <= now_ms) s_metro_next_beat_ms = now_ms + (int64_t)interval;
+  s_metro_timer = app_timer_register((uint32_t)(s_metro_next_beat_ms - now_ms), metronome_beat_tick, NULL);
+}
+
+static void metronome_start(void) {
+  stop_app_timer(&s_metro_timer);
+  s_metro.running = 1;
+  s_metro.beat = 0;
+  s_metro_next_beat_ms = stopwatch_now_ms();
+  metronome_beat_tick(NULL);
+}
+
+static void metronome_stop(void) {
+  stop_app_timer(&s_metro_timer);
+  s_metro.running = 0;
+#ifdef PBL_SPEAKER
+  speaker_stop();
+#endif
+}
+
+static bool send_watch_request(uint32_t key, int32_t value) {
+  DictionaryIterator *iter = NULL;
+  if (app_message_outbox_begin(&iter) == APP_MSG_OK && iter) {
+    dict_write_int32(iter, key, value);
+    return app_message_outbox_send() == APP_MSG_OK;
+  }
+  return false;
+}
+
+#if !defined(PBL_PLATFORM_APLITE)
+typedef struct {
+  char subtitle[64];
+  time_t expiration;
+} FlipGlanceCtx;
+
+static void glance_reload_callback(AppGlanceReloadSession *session, size_t limit, void *context) {
+  if (limit < 1 || !context) return;
+  const FlipGlanceCtx *g = (const FlipGlanceCtx *)context;
+  if (!g->subtitle[0]) return;
+  AppGlanceSlice slice = {
+      .layout = {
+          .icon = APP_GLANCE_SLICE_DEFAULT_ICON,
+          .subtitle_template_string = g->subtitle,
+      },
+      .expiration_time = g->expiration,
+  };
+  app_glance_add_slice(session, slice);
+}
+#endif
+
+static void update_app_glance(void) {
+#if !defined(PBL_PLATFORM_APLITE)
+  FlipGlanceCtx ctx;
+  memset(&ctx, 0, sizeof(ctx));
+  time_t now = time(NULL);
+  timer_model_reconcile(&s_timer, now);
+  pomodoro_model_reconcile(&s_pomo, now);
+  if (s_timer.state == TIMER_RUNNING && s_timer.end_epoch > (int64_t)now) {
+    snprintf(ctx.subtitle, sizeof(ctx.subtitle), "Timer: {time_until(%ld)|format('%%aS')}",
+             (long)s_timer.end_epoch);
+    ctx.expiration = (time_t)s_timer.end_epoch;
+  } else if ((s_pomo.state == POMO_WORK_RUNNING || s_pomo.state == POMO_BREAK_RUNNING) &&
+             s_pomo.end_epoch > (int64_t)now) {
+    const char *phase = s_pomo.state == POMO_WORK_RUNNING ? "Focus" : "Break";
+    snprintf(ctx.subtitle, sizeof(ctx.subtitle), "%s R%u/%u: {time_until(%ld)|format('%%aS')}",
+             phase, (unsigned)s_pomo.round, (unsigned)(s_pomo.total_rounds ? s_pomo.total_rounds : 4),
+             (long)s_pomo.end_epoch);
+    ctx.expiration = (time_t)s_pomo.end_epoch;
+  } else if (interval_model_is_running(&s_interval) && s_interval.end_epoch > (int64_t)now) {
+    const char *phase = interval_model_is_rest(&s_interval) ? "Rest" : "Work";
+    snprintf(ctx.subtitle, sizeof(ctx.subtitle), "%s R%u/%u: {time_until(%ld)|format('%%aS')}",
+             phase, (unsigned)s_interval.round, (unsigned)s_interval.total_rounds,
+             (long)s_interval.end_epoch);
+    ctx.expiration = (time_t)s_interval.end_epoch;
+  } else if (s_stopwatch.running) {
+    snprintf(ctx.subtitle, sizeof(ctx.subtitle), "Stopwatch running");
+    ctx.expiration = APP_GLANCE_SLICE_NO_EXPIRATION;
+  } else if (s_stopwatch.lap_count > 0) {
+    snprintf(ctx.subtitle, sizeof(ctx.subtitle), "Stopwatch: %u %s",
+             (unsigned)s_stopwatch.lap_count, s_stopwatch.lap_count == 1 ? "lap" : "laps");
+    ctx.expiration = APP_GLANCE_SLICE_NO_EXPIRATION;
+  }
+  if (ctx.subtitle[0]) app_glance_reload(glance_reload_callback, &ctx);
+  else app_glance_reload(NULL, NULL);
+#endif
+}
+
+static void compass_handler(CompassHeadingData heading) {
+  s_compass_data = heading;
+  if (s_screen == SCREEN_COMPASS && s_canvas) layer_mark_dirty(s_canvas);
+}
+
+static void bt_connection_handler(bool connected) {
+  s_bt_connected = connected;
+  if (s_screen == SCREEN_PHONE && s_canvas) layer_mark_dirty(s_canvas);
+}
+
+static void compass_enable(void) {
+#ifdef PBL_COMPASS
+  if (!s_compass_subscribed && s_in_focus) {
+    s_compass_data.compass_status = CompassStatusDataInvalid;
+    // Subscribe BEFORE setting filter (PebbleOS zeroes config in subscribe()) and avoid peek()
+    // because peek() clears compass_cb and starts an 11-second auto-unsubscribe timeout.
+    compass_service_subscribe(compass_handler);
+    compass_service_set_heading_filter(0);
+    s_compass_subscribed = true;
+  }
+#else
+  s_compass_data.compass_status = CompassStatusUnavailable;
+#endif
+}
+
+static void compass_disable(void) {
+#ifdef PBL_COMPASS
+  if (s_compass_subscribed) {
+    compass_service_unsubscribe();
+    s_compass_subscribed = false;
+  }
+#endif
+}
+
+static void flashlight_release(void) {
+  light_enable(false);
+#ifdef _PBL_API_EXISTS_light_set_system_color
+  light_set_system_color();
+#endif
+}
+
+static void flashlight_apply(void) {
+#ifdef _PBL_API_EXISTS_light_set_color_rgb888
+  light_set_color_rgb888(s_lantern_colors[s_lantern_color]);
+#elif defined(_PBL_API_EXISTS_light_set_color)
+  light_set_color(GColorFromHEX(s_lantern_colors[s_lantern_color]));
+#endif
+  light_enable(true);
+}
+
+static void flush_dirty_persist(void) {
+  if (!s_persist_dirty) return;
+  if (s_persist_dirty & DIRTY_TALLY) tally_model_save(&s_tally);
+  if (s_persist_dirty & DIRTY_METRO) metronome_model_save(&s_metro);
+  if (s_persist_dirty & DIRTY_TIP) tip_model_save(&s_tip);
+  if (s_persist_dirty & DIRTY_WC) world_clock_model_save(&s_wc);
+  if (s_persist_dirty & DIRTY_LANTERN) persist_write_int(400, s_lantern_color);
+  s_persist_dirty = 0;
+}
+
+static void persist_all(void) {
+  // Active mutators already persist Timer/Stopwatch/Pomodoro/Interval/Dice/Settings immediately.
+  // Flush only deferred dirty models here so idle exits cause zero unnecessary flash writes.
+  flush_dirty_persist();
+}
+
+static void stop_active_services(void) {
+  stop_app_timer(&s_dwell_timer);
+  ++s_dwell_generation;
+  stop_app_timer(&s_refresh_timer);
+  stop_app_timer(&s_feedback_timer);
+  stop_app_timer(&s_rail_timer);
+  stop_entry_anim();
+  s_rail_held_mask = 0;
+  s_rail_release_ms[0] = s_rail_release_ms[1] = s_rail_release_ms[2] = 0;
+  s_feedback = FEEDBACK_NONE;
+  s_feedback_y = 0;
+  stop_timer_alert();
+  metronome_stop();
+  flashlight_release();
+  compass_disable();
+  dice_accel_disable();
+  if (s_phone_ringing) {
+    s_phone_ringing = 0;
+    send_watch_request(MESSAGE_KEY_PhoneAction, 0);
+  }
+}
+
+static void complete_exit(void) {
+  stop_app_timer(&s_motion_timer);
+  s_exiting = false;
+  s_motion_kind = MOTION_NONE;
+  if (!s_exit_persisted) {
+    persist_all();
+    update_app_glance();
+    s_exit_persisted = true;
+  }
+  exit_reason_set(APP_EXIT_ACTION_PERFORMED_SUCCESSFULLY);
+  window_stack_pop_all(false);
+}
+
+static void exit_to_watchface(void) {
+  if (s_exiting) return;
+  cancel_motion();
+  stop_active_services();
+  s_flashlight_on = false;
+  persist_all();
+  update_app_glance();
+  s_exit_persisted = true;
+  s_exiting = true;
+  touch_sync();
+  s_motion_kind = MOTION_EXIT;
+  s_motion_duration = 165;
+  s_motion_elapsed = 0;
+  s_motion_started = stopwatch_now_ms();
+  // The OS owns the watchface. Slide over Ink, then hand control back immediately.
+  window_set_background_color(s_window, GColorFromHEX(s_settings.splash_color));
+  s_motion_timer = app_timer_register(1, motion_tick, NULL);
+}
+
+static ButtonId determine_forward_button(void) {
+  if (launch_reason() == APP_LAUNCH_QUICK_LAUNCH) {
+#ifdef _PBL_API_EXISTS_launch_button
+    ButtonId button = launch_button();
+    if (button == BUTTON_ID_UP || button == BUTTON_ID_DOWN) {
+      APP_LOG(APP_LOG_LEVEL_INFO, "Quick Launch direction button=%d", button);
+      return (ButtonId)flip_determine_forward_button(
+          launch_reason(), APP_LAUNCH_QUICK_LAUNCH, true, button, BUTTON_ID_UP, BUTTON_ID_DOWN);
+    }
+    APP_LOG(APP_LOG_LEVEL_INFO, "Quick Launch unsupported button=%d; Down forward", button);
+#else
+    APP_LOG(APP_LOG_LEVEL_WARNING, "launch_button unavailable; Down forward fallback");
+#endif
+  }
+  return (ButtonId)flip_determine_forward_button(
+      launch_reason(), APP_LAUNCH_QUICK_LAUNCH, false, BUTTON_ID_BACK, BUTTON_ID_UP,
+      BUTTON_ID_DOWN);
+}
+
+static void show_error(const char *message) {
+  snprintf(s_error_text, sizeof(s_error_text), "%s", message);
+  s_error_until_ms = stopwatch_now_ms() + 1800;
+  vibes_double_pulse();
+  layer_mark_dirty(s_canvas);
+  schedule_refresh();
+}
+
+static GPoint splash_point(GPoint center, int16_t x, int16_t y, int16_t sx, int16_t sy) {
+  return GPoint(center.x + x * sx / 1000, center.y + y * sy / 1000);
+}
+
+static void splash_line(GContext *ctx, GPoint c, int16_t x1, int16_t y1,
+                        int16_t x2, int16_t y2, int16_t sx, int16_t sy) {
+  graphics_draw_line(ctx, splash_point(c, x1, y1, sx, sy),
+                         splash_point(c, x2, y2, sx, sy));
+}
+
+static void splash_rect(GContext *ctx, GPoint c, int16_t x, int16_t y,
+                        int16_t w, int16_t h, int16_t sx, int16_t sy) {
+  GPoint origin = splash_point(c, x, y, sx, sy);
+  graphics_fill_rect(ctx, GRect(origin.x, origin.y, w * sx / 1000, h * sy / 1000),
+                     0, GCornerNone);
+}
+
+static void stop_entry_anim(void) {
+  stop_app_timer(&s_entry_timer);
+  s_entry_active = false;
+}
+
+static void start_entry_anim(TileId tile, int64_t delay_ms) {
+  stop_app_timer(&s_entry_timer);
+  s_entry_tile = tile;
+  s_entry_duration = flip_tile_entry_duration((uint8_t)tile);
+  s_entry_started = stopwatch_now_ms() + delay_ms;
+  s_entry_active = true;
+}
+
+static uint16_t entry_anim_progress(TileId tile) {
+  if (!s_entry_active || tile != s_entry_tile || s_entry_duration == 0) return 1000;
+  int64_t elapsed = stopwatch_now_ms() - s_entry_started;
+  if (elapsed <= 0) return 0;
+  if (elapsed >= s_entry_duration) return 1000;
+  return (uint16_t)((uint32_t)elapsed * 1000u / s_entry_duration);
+}
+
+static void entry_anim_tick(void *context) {
+  s_entry_timer = NULL;
+  if (!s_entry_active || !s_in_focus || s_exiting || s_screen != SCREEN_PREVIEW) {
+    s_entry_active = false;
+    return;
+  }
+  int64_t elapsed = stopwatch_now_ms() - s_entry_started;
+  if (elapsed >= s_entry_duration) {
+    s_entry_active = false;
+    if (s_canvas) layer_mark_dirty(s_canvas);
+    return;
+  }
+  if (s_canvas) layer_mark_dirty(s_canvas);
+  uint32_t rem = elapsed < 0 ? MOTION_FRAME_MS : (uint32_t)(s_entry_duration - elapsed);
+  s_entry_timer = app_timer_register(rem < MOTION_FRAME_MS ? rem : MOTION_FRAME_MS,
+                                     entry_anim_tick, NULL);
+}
+
+static uint16_t anim_sub(uint16_t t, uint16_t start, uint16_t span) {
+  if (t <= start) return 0;
+  if (t >= start + span) return 1000;
+  return (uint16_t)((uint32_t)(t - start) * 1000u / span);
+}
+
+static int16_t damped_wave(uint16_t t, int16_t amp_mrad, uint16_t half_waves) {
+  if (t >= 990) return 0;
+  int32_t inv = 1000 - t;
+  int32_t env = inv * inv / 1000;
+  int32_t ang = (int32_t)t * (int32_t)half_waves * (TRIG_MAX_ANGLE / 2) / 1000;
+  int32_t c = cos_lookup(ang);
+  return (int16_t)((int32_t)(-amp_mrad) * env / 1000 * c / TRIG_MAX_RATIO);
+}
+
+static void draw_splash_icon(GContext *ctx, TileId tile, GPoint center,
+                             int16_t sx, int16_t sy, GColor ink, uint16_t anim_t) {
+  graphics_context_set_antialiased(ctx, false);
+  graphics_context_set_stroke_color(ctx, ink);
+  graphics_context_set_fill_color(ctx, ink);
+  graphics_context_set_stroke_width(ctx, 5);
+  if (tile == TILE_FLASHLIGHT) {
+    static const GPoint body[] = {{-23,-24}, {23,-24}, {14,-6}, {11,30}, {-11,30}, {-14,-6}};
+    for (unsigned i = 0; i < ARRAY_LENGTH(body); ++i)
+      s_body_points[i] = splash_point(center, body[i].x, body[i].y, sx, sy);
+    if (s_splash_body) gpath_draw_filled(ctx, s_splash_body);
+    graphics_context_set_fill_color(ctx, GColorFromHEX(s_settings.splash_color));
+    splash_rect(ctx, center, -4, 1, 8, 12, sx, sy);
+    graphics_context_set_stroke_width(ctx, 4);
+    int16_t rc = flip_ease_out_back(anim_sub(anim_t, 0, 550));
+    int16_t rs = flip_ease_out_back(anim_sub(anim_t, 140, 600));
+    if (anim_t >= 990) { rc = 1000; rs = 1000; }
+    splash_line(ctx, center, 0, -39, 0, (int16_t)(-39 - 10 * rc / 1000), sx, sy);
+    if (anim_t > 80) {
+      int16_t sd = (int16_t)(7 * rs / 1000);
+      splash_line(ctx, center, -29, -36, (int16_t)(-29 - sd), (int16_t)(-36 - sd), sx, sy);
+      splash_line(ctx, center, 29, -36, (int16_t)(29 + sd), (int16_t)(-36 - sd), sx, sy);
+    }
+  } else if (tile == TILE_TALLY) {
+    static const int16_t xs[4] = {-24, -8, 8, 24};
+    for (uint8_t i = 0; i < 4; ++i) {
+      int16_t bp = flip_ease_out_cubic(anim_sub(anim_t, (uint16_t)(i * 90), 280));
+      if (bp > 20) {
+        splash_line(ctx, center, xs[i], 24, xs[i], (int16_t)(24 - 48 * bp / 1000), sx, sy);
+      }
+    }
+    int16_t sp = flip_ease_out_cubic(anim_sub(anim_t, 420, 360));
+    if (sp > 20) {
+      splash_line(ctx, center, -32, 16,
+                  (int16_t)(-32 + 64 * sp / 1000), (int16_t)(16 - 32 * sp / 1000), sx, sy);
+    }
+  } else if (tile == TILE_DICE) {
+    int16_t bounce = 0;
+    if (anim_t < 700) {
+      int32_t s = sin_lookup((int32_t)anim_t * TRIG_MAX_ANGLE / 700);
+      if (s < 0) s = -s;
+      bounce = (int16_t)(-(8 * s / TRIG_MAX_RATIO) * (1000 - anim_t) / 1000);
+    }
+    GPoint dc = GPoint(center.x, (int16_t)(center.y + bounce));
+    splash_line(ctx, dc, -26,-26,26,-26,sx,sy);
+    splash_line(ctx, dc, 26,-26,26,26,sx,sy);
+    splash_line(ctx, dc, 26,26,-26,26,sx,sy);
+    splash_line(ctx, dc, -26,26,-26,-26,sx,sy);
+    if (anim_t < 220) {
+      splash_rect(ctx, dc, -4,-4,8,8,sx,sy);
+    } else if (anim_t < 440) {
+      splash_rect(ctx, dc, -16,-16,8,8,sx,sy);
+      splash_rect(ctx, dc, -4,-4,8,8,sx,sy);
+      splash_rect(ctx, dc, 8,8,8,8,sx,sy);
+    } else if (anim_t < 680) {
+      splash_rect(ctx, dc, -16,-16,8,8,sx,sy);
+      splash_rect(ctx, dc, 8,-16,8,8,sx,sy);
+      splash_rect(ctx, dc, -16,-4,8,8,sx,sy);
+      splash_rect(ctx, dc, 8,-4,8,8,sx,sy);
+      splash_rect(ctx, dc, -16,8,8,8,sx,sy);
+      splash_rect(ctx, dc, 8,8,8,8,sx,sy);
+    } else {
+      splash_rect(ctx, dc, -16,-16,8,8,sx,sy);
+      splash_rect(ctx, dc, 8,-16,8,8,sx,sy);
+      splash_rect(ctx, dc, -4,-4,8,8,sx,sy);
+      splash_rect(ctx, dc, -16,8,8,8,sx,sy);
+      splash_rect(ctx, dc, 8,8,8,8,sx,sy);
+    }
+  } else if (tile == TILE_PHONE) {
+    int16_t shake = 0;
+    if (anim_t < 720) {
+      int32_t s = sin_lookup((int32_t)anim_t * TRIG_MAX_ANGLE * 4 / 1000);
+      shake = (int16_t)((4 * s / TRIG_MAX_RATIO) * (720 - anim_t) / 720);
+    }
+    GPoint pc = GPoint((int16_t)(center.x + shake), center.y);
+    splash_line(ctx, pc, -18,-26,18,-26,sx,sy);
+    splash_line(ctx, pc, 18,-26,18,28,sx,sy);
+    splash_line(ctx, pc, 18,28,-18,28,sx,sy);
+    splash_line(ctx, pc, -18,28,-18,-26,sx,sy);
+    splash_rect(ctx, pc, -6,-20,12,4,sx,sy);
+    splash_rect(ctx, pc, -4,17,8,6,sx,sy);
+    graphics_context_set_stroke_width(ctx, 4);
+    int16_t d = 0;
+    if (anim_t < 850) {
+      int32_t s = sin_lookup((int32_t)anim_t * TRIG_MAX_ANGLE * 2 / 1000);
+      if (s < 0) s = -s;
+      d = (int16_t)(2 * s / TRIG_MAX_RATIO);
+    }
+    splash_line(ctx, center, (int16_t)(-26 - d), (int16_t)(-16 - d), (int16_t)(-32 - d), (int16_t)(-22 - d), sx, sy);
+    splash_line(ctx, center, (int16_t)(26 + d), (int16_t)(-16 - d), (int16_t)(32 + d), (int16_t)(-22 - d), sx, sy);
+    splash_line(ctx, center, (int16_t)(-28 - d), 0, (int16_t)(-35 - d), 0, sx, sy);
+    splash_line(ctx, center, (int16_t)(28 + d), 0, (int16_t)(35 + d), 0, sx, sy);
+  } else if (tile == TILE_METRONOME) {
+    splash_line(ctx, center, 0,-32,26,28,sx,sy);
+    splash_line(ctx, center, 26,28,-26,28,sx,sy);
+    splash_line(ctx, center, -26,28,0,-32,sx,sy);
+    splash_line(ctx, center, -18,16,18,16,sx,sy);
+    int16_t swing_trig = (int16_t)((int32_t)damped_wave(anim_t, 820, 3) * TRIG_MAX_ANGLE / 6283);
+    int32_t ang = 4550 + swing_trig;
+    int16_t tx = (int16_t)(42 * sin_lookup(ang) / TRIG_MAX_RATIO);
+    int16_t ty = (int16_t)(16 - 42 * cos_lookup(ang) / TRIG_MAX_RATIO);
+    splash_line(ctx, center, 0, 16, tx, ty, sx, sy);
+    int16_t wx = (int16_t)(29 * sin_lookup(ang) / TRIG_MAX_RATIO);
+    int16_t wy = (int16_t)(16 - 29 * cos_lookup(ang) / TRIG_MAX_RATIO);
+    splash_rect(ctx, center, (int16_t)(wx - 5), (int16_t)(wy - 5), 10, 10, sx, sy);
+  } else if (tile == TILE_INTERVAL) {
+    // Two outer refresh arrows doing a short clockwise spin (72 deg -> 0 deg)
+    int32_t spin_trig = -(DEG_TO_TRIGANGLE(72) * (1000 - flip_ease_out_cubic(anim_t)) / 1000);
+    int16_t rx_o = (int16_t)(36 * sx / 1000);
+    int16_t ry_o = (int16_t)(36 * sy / 1000);
+    GRect arc_rect = GRect(center.x - rx_o, center.y - ry_o, rx_o * 2, ry_o * 2);
+    graphics_context_set_stroke_width(ctx, 5);
+    static const int16_t k_arc_starts[2] = {295, 115};
+    static const int16_t k_arc_ends[2]   = {421, 241};
+    for (uint8_t i = 0; i < 2; ++i) {
+      int32_t a1 = DEG_TO_TRIGANGLE(k_arc_starts[i]) + spin_trig;
+      int32_t a2 = DEG_TO_TRIGANGLE(k_arc_ends[i]) + spin_trig;
+      graphics_draw_arc(ctx, arc_rect, GOvalScaleModeFitCircle, a1, a2);
+      int32_t sn = sin_lookup(a2);
+      int32_t cs = cos_lookup(a2);
+      int16_t ex = (int16_t)(335 * sn / (TRIG_MAX_RATIO * 10));
+      int16_t ey = (int16_t)(-335 * cs / (TRIG_MAX_RATIO * 10));
+      int16_t tx = (int16_t)(8 * cs / TRIG_MAX_RATIO);
+      int16_t ty = (int16_t)(8 * sn / TRIG_MAX_RATIO);
+      int16_t bx = (int16_t)(-1 * cs / TRIG_MAX_RATIO);
+      int16_t by = (int16_t)(-1 * sn / TRIG_MAX_RATIO);
+      int16_t radx = (int16_t)(6 * sn / TRIG_MAX_RATIO);
+      int16_t rady = (int16_t)(-6 * cs / TRIG_MAX_RATIO);
+      s_tri_points[0] = splash_point(center, (int16_t)(ex + tx), (int16_t)(ey + ty), sx, sy);
+      s_tri_points[1] = splash_point(center, (int16_t)(ex + bx + radx), (int16_t)(ey + by + rady), sx, sy);
+      s_tri_points[2] = splash_point(center, (int16_t)(ex + bx - radx), (int16_t)(ey + by - rady), sx, sy);
+      if (s_tri_path) gpath_draw_filled(ctx, s_tri_path);
+    }
+    // Weightlifter pressing barbell overhead inside the ring
+    int16_t lift = anim_t >= 990 ? 1000 : flip_ease_out_back(anim_sub(anim_t, 0, 820));
+    int16_t body_dy = (int16_t)(4 * (1000 - lift) / 1000);
+    int16_t bar_y = (int16_t)(-8 - 9 * lift / 1000);
+    GPoint head = splash_point(center, 0, (int16_t)(-4 + body_dy), sx, sy);
+    graphics_fill_circle(ctx, head, (uint16_t)(4 * sx / 1000 > 1 ? 4 * sx / 1000 : 1));
+    splash_rect(ctx, center, -4, (int16_t)(1 + body_dy), 8, 9, sx, sy);
+    graphics_context_set_stroke_width(ctx, 4);
+    for (int8_t s = -1; s <= 1; s += 2) {
+      int16_t kx = (int16_t)(s * (10 - 2 * lift / 1000));
+      int16_t ky = (int16_t)(14 + body_dy / 2);
+      splash_line(ctx, center, (int16_t)(s * 2), (int16_t)(9 + body_dy), kx, ky, sx, sy);
+      splash_line(ctx, center, kx, ky, (int16_t)(s * 9), 21, sx, sy);
+    }
+    graphics_context_set_stroke_width(ctx, 3);
+    for (int8_t s = -1; s <= 1; s += 2) {
+      int16_t ex_a = (int16_t)(s * (12 - 2 * lift / 1000));
+      int16_t ey_a = (int16_t)(4 - 11 * lift / 1000);
+      int16_t hx = (int16_t)(s * (11 - lift / 2000));
+      splash_line(ctx, center, (int16_t)(s * 4), (int16_t)(2 + body_dy), ex_a, ey_a, sx, sy);
+      splash_line(ctx, center, ex_a, ey_a, hx, bar_y, sx, sy);
+    }
+    graphics_context_set_stroke_width(ctx, 3);
+    splash_line(ctx, center, -19, bar_y, 19, bar_y, sx, sy);
+    splash_rect(ctx, center, -17, (int16_t)(bar_y - 5), 4, 10, sx, sy);
+    splash_rect(ctx, center, 13, (int16_t)(bar_y - 5), 4, 10, sx, sy);
+  } else if (tile == TILE_TIP) {
+    splash_line(ctx, center, -22, -29, 22, -29, sx, sy);
+    splash_line(ctx, center, 22, -29, 22, 28, sx, sy);
+    splash_line(ctx, center, 22, 28, 13, 21, sx, sy);
+    splash_line(ctx, center, 13, 21, 4, 28, sx, sy);
+    splash_line(ctx, center, 4, 28, -4, 21, sx, sy);
+    splash_line(ctx, center, -4, 21, -13, 28, sx, sy);
+    splash_line(ctx, center, -13, 28, -22, 21, sx, sy);
+    splash_line(ctx, center, -22, 21, -22, -29, sx, sy);
+    int16_t sp = flip_ease_out_cubic(anim_sub(anim_t, 0, 450));
+    if (sp > 20) {
+      splash_line(ctx, center, -10, 8,
+                  (int16_t)(-10 + 20 * sp / 1000), (int16_t)(8 - 22 * sp / 1000), sx, sy);
+    }
+    int16_t d1 = flip_ease_out_back(anim_sub(anim_t, 300, 380));
+    int16_t d2 = flip_ease_out_back(anim_sub(anim_t, 480, 380));
+    if (d1 > 60) {
+      int16_t r1 = (int16_t)(4 * d1 * sx / 1000000);
+      if (r1 > 0) graphics_fill_circle(ctx, splash_point(center, -9, -11, sx, sy), (uint16_t)r1);
+    }
+    if (d2 > 60) {
+      int16_t r2 = (int16_t)(4 * d2 * sx / 1000000);
+      if (r2 > 0) graphics_fill_circle(ctx, splash_point(center, 9, 5, sx, sy), (uint16_t)r2);
+    }
+  } else if (tile == TILE_WORLD_CLOCK) {
+    for (unsigned i = 0; i < ARRAY_LENGTH(s_ring_points); ++i) {
+      int16_t x = 29 * s_circle_cos[i] / 1000;
+      int16_t y = 29 * s_circle_sin[i] / 1000;
+      s_ring_points[i] = splash_point(center, x, y, sx, sy);
+    }
+    graphics_context_set_stroke_width(ctx, 6);
+    if (s_splash_ring) gpath_draw_outline(ctx, s_splash_ring);
+    graphics_context_set_stroke_width(ctx, 4);
+    splash_line(ctx, center, -28, 0, 28, 0, sx, sy);
+    splash_line(ctx, center, -24, -14, 24, -14, sx, sy);
+    splash_line(ctx, center, -24, 14, 24, 14, sx, sy);
+    int16_t mrx = 13;
+    if (anim_t < 990) {
+      int32_t ph = (int32_t)(1000 - flip_ease_out_cubic(anim_t)) * 165 * (TRIG_MAX_ANGLE / 2) / 100000;
+      int32_t sw = cos_lookup(ph);
+      if (sw < 0) sw = -sw;
+      mrx = (int16_t)(3 + 18 * sw / TRIG_MAX_RATIO);
+      if (anim_t > 780) {
+        int32_t st = (int32_t)(anim_t - 780) * 1000 / 220;
+        mrx = (int16_t)((mrx * (1000 - st) + 13 * st) / 1000);
+      }
+    }
+    for (unsigned i = 0; i < ARRAY_LENGTH(s_ring_points); ++i) {
+      int16_t x = mrx * s_circle_cos[i] / 1000;
+      int16_t y = 29 * s_circle_sin[i] / 1000;
+      s_ring_points[i] = splash_point(center, x, y, sx, sy);
+    }
+    if (s_splash_ring) gpath_draw_outline(ctx, s_splash_ring);
+  } else {
+    int16_t ring_y = tile == TILE_POMODORO ? 6 : 0;
+    int16_t radius = tile == TILE_COMPASS ? 30 : tile == TILE_POMODORO ? 26 : 28;
+    if (tile == TILE_POMODORO) {
+      int16_t stem_p = flip_ease_out_cubic(anim_sub(anim_t, 0, 450));
+      int16_t leaf_p = anim_t >= 990 ? 1000 : flip_ease_out_back(anim_sub(anim_t, 0, 720));
+      splash_line(ctx, center, 0, -20, 0, (int16_t)(-20 - 15 * stem_p / 1000), sx, sy);
+      splash_line(ctx, center, 0, -21,
+                  (int16_t)(-14 * leaf_p / 1000), (int16_t)(-21 - 8 * leaf_p / 1000), sx, sy);
+      splash_line(ctx, center, 0, -21,
+                  (int16_t)(14 * leaf_p / 1000), (int16_t)(-21 - 8 * leaf_p / 1000), sx, sy);
+    } else if (tile == TILE_COMPASS) {
+      splash_line(ctx, center, 0,-30,0,-21,sx,sy);
+      splash_line(ctx, center, 0,21,0,30,sx,sy);
+      splash_line(ctx, center, -30,0,-21,0,sx,sy);
+      splash_line(ctx, center, 21,0,30,0,sx,sy);
+    } else if (tile == TILE_TIMER) {
+      int16_t plunge = 0;
+      if (anim_t < 300) plunge = (int16_t)(5 * sin_lookup((int32_t)anim_t * (TRIG_MAX_ANGLE / 2) / 300) / TRIG_MAX_RATIO);
+      splash_rect(ctx, center, -9, (int16_t)(-40 + plunge), 18, 7, sx, sy);
+      splash_rect(ctx, center, -4, (int16_t)(-34 + plunge), 8, 6, sx, sy);
+    } else {
+      int16_t push = 0;
+      if (anim_t < 280) push = (int16_t)(4 * sin_lookup((int32_t)anim_t * (TRIG_MAX_ANGLE / 2) / 280) / TRIG_MAX_RATIO);
+      splash_rect(ctx, center, -9, -40, 18, 7, sx, sy);
+      splash_rect(ctx, center, -4, -34, 8, 6, sx, sy);
+      splash_line(ctx, center, (int16_t)(21 - push / 2), (int16_t)(-30 + push / 2),
+                  (int16_t)(29 - push / 2), (int16_t)(-22 + push / 2), sx, sy);
+    }
+    for (unsigned i = 0; i < ARRAY_LENGTH(s_ring_points); ++i) {
+      int16_t x = radius * s_circle_cos[i] / 1000;
+      int16_t y = ring_y + radius * s_circle_sin[i] / 1000;
+      s_ring_points[i] = splash_point(center, x, y, sx, sy);
+    }
+    graphics_context_set_stroke_width(ctx, 7);
+    if (s_splash_ring) gpath_draw_outline(ctx, s_splash_ring);
+    graphics_context_set_stroke_width(ctx, 5);
+    if (tile == TILE_TIMER) {
+      int32_t sweep = -(TRIG_MAX_ANGLE * 3 / 4) * (1000 - flip_ease_out_cubic(anim_t)) / 1000;
+      int32_t hr_a = sweep / 4;
+      int32_t min_a = sweep + DEG_TO_TRIGANGLE(117);
+      splash_line(ctx, center, 0, 1,
+                  (int16_t)(19 * sin_lookup(hr_a) / TRIG_MAX_RATIO),
+                  (int16_t)(1 - 19 * cos_lookup(hr_a) / TRIG_MAX_RATIO), sx, sy);
+      splash_line(ctx, center, 0, 1,
+                  (int16_t)(16 * sin_lookup(min_a) / TRIG_MAX_RATIO),
+                  (int16_t)(1 - 16 * cos_lookup(min_a) / TRIG_MAX_RATIO), sx, sy);
+    } else if (tile == TILE_STOPWATCH) {
+      int32_t a = DEG_TO_TRIGANGLE(45) - (DEG_TO_TRIGANGLE(225) * (1000 - flip_ease_out_back(anim_t)) / 1000);
+      if (anim_t >= 990) a = DEG_TO_TRIGANGLE(45);
+      splash_line(ctx, center, 0, 0,
+                  (int16_t)(18 * sin_lookup(a) / TRIG_MAX_RATIO),
+                  (int16_t)(-18 * cos_lookup(a) / TRIG_MAX_RATIO), sx, sy);
+    } else if (tile == TILE_COMPASS) {
+      int16_t wob_trig = (int16_t)((int32_t)damped_wave(anim_t, 1100, 3) * TRIG_MAX_ANGLE / 6283);
+      int32_t na = DEG_TO_TRIGANGLE(45) + wob_trig;
+      int16_t nx = (int16_t)(18 * sin_lookup(na) / TRIG_MAX_RATIO);
+      int16_t ny = (int16_t)(-18 * cos_lookup(na) / TRIG_MAX_RATIO);
+      splash_line(ctx, center, (int16_t)(-nx), (int16_t)(-ny), nx, ny, sx, sy);
+      splash_rect(ctx, center, -3,-3,6,6,sx,sy);
+    }
+  }
+  graphics_context_set_antialiased(ctx, true);
+}
+
+static void draw_splash_content(GContext *ctx, GRect bounds, TileId tile,
+                                int16_t icon_x, int16_t icon_y, int16_t name_x, int16_t name_y,
+                                int16_t sx, int16_t sy, uint16_t anim_t) {
+  GColor ink = flip_settings_splash_uses_white(&s_settings) ? GColorWhite : GColorBlack;
+  GFont title_font = s_font_28_bold ? s_font_28_bold : fonts_get_system_font(FONT_KEY_GOTHIC_28_BOLD);
+  draw_splash_icon(ctx, tile, GPoint(bounds.size.w / 2 + icon_x, 88 + icon_y), sx, sy, ink, anim_t);
+  draw_text(ctx, tile_name(tile), title_font,
+            GRect(8 + name_x, 141 + name_y, bounds.size.w - 16, 38), GTextAlignmentCenter, ink);
+}
+
+static void draw_preview(GContext *ctx, GRect bounds, TileId tile) {
+  graphics_context_set_fill_color(ctx, GColorFromHEX(s_settings.splash_color));
+  graphics_fill_rect(ctx, bounds, 0, GCornerNone);
+  uint16_t anim_t = entry_anim_progress(tile);
+  if (s_motion_kind == MOTION_POGO) {
+    FlipPogoFrame f = flip_pogo_frame(s_motion_elapsed, bounds.size.h, s_motion_direction);
+    // Outgoing tile leaves the viewport before t=132 ms; skip drawing it once off-screen.
+    if (s_motion_has_previous && s_motion_elapsed < 132)
+      draw_splash_content(ctx, bounds, s_motion_old_tile, 0, f.old_icon_y, 0, f.old_name_y,
+                          f.scale_x, f.scale_y, 1000);
+    if (s_motion_elapsed >= 36 || !s_motion_has_previous)
+      draw_splash_content(ctx, bounds, tile, 0, f.new_icon_y, 0, f.new_name_y, f.scale_x, f.scale_y, anim_t);
+  } else if (s_motion_kind == MOTION_LINGER_TUG) {
+    FlipTugFrame f = flip_linger_tug_frame(s_motion_elapsed, s_motion_duration);
+    draw_splash_content(ctx, bounds, tile, f.icon_x, 0, f.name_x, 0, f.scale_x, f.scale_y, 1000);
+  } else if (s_motion_kind == MOTION_LINGER_SNAP) {
+    FlipTugFrame f = flip_linger_snap_frame(s_motion_elapsed, bounds.size.w);
+    draw_splash_content(ctx, bounds, tile, f.icon_x, 0, f.name_x, 0, f.scale_x, f.scale_y, 1000);
+  } else if (s_motion_kind == MOTION_RETURN_CAROUSEL) {
+    FlipTugFrame f = flip_return_carousel_frame(s_motion_elapsed, bounds.size.w);
+    draw_splash_content(ctx, bounds, tile, f.icon_x, 0, f.name_x, 0, f.scale_x, f.scale_y, anim_t);
+  } else {
+    int16_t nudge = s_motion_kind == MOTION_PUNCH ? flip_punch_nudge(s_motion_elapsed) : 0;
+    draw_splash_content(ctx, bounds, tile, nudge, 0, 0, 0,
+                        s_motion_kind == MOTION_PUNCH ? 980 : 1000, 1000,
+                        s_motion_kind == MOTION_PUNCH ? 1000 : anim_t);
+  }
+}
+
+static GColor timer_color(void) { return GColorFromHEX(0xFF5555); }
+static GColor stopwatch_color(void) { return GColorFromHEX(0x0055FF); }
+static GColor lantern_color(void) { return GColorFromHEX(0x55FFAA); }
+static const char *s_lantern_names[] = {"WHITE", "WARM", "RED"};
+
+static void fill(GContext *ctx, GRect rect, GColor color, uint8_t radius) {
+  ui_fill_rect(ctx, rect, color, radius);
+}
+
+static void utility_rail(GContext *ctx, GRect bounds, UiIcon up, UiIcon select,
+                         UiIcon down, bool divider) {
+  int16_t x = bounds.size.w - ACTION_BAR_WIDTH;
+  fill(ctx, GRect(x, 0, ACTION_BAR_WIDTH, bounds.size.h), GColorBlack, 0);
+  if (divider) fill(ctx, GRect(x, 0, 1, bounds.size.h), GColorDarkGray, 0);
+  // Match PebbleOS ActionBarLayer metrics: MAX_ICON_HEIGHT=18, Emery vertical margin=45 -> 54/114/174.
+  int16_t margin = PBL_IF_ROUND_ELSE(53, bounds.size.h >= 200 ? 45 : 24);
+  const int16_t y[] = {
+    (int16_t)(margin + 9),
+    (int16_t)(bounds.size.h / 2),
+    (int16_t)(bounds.size.h - margin - 9),
+  };
+  int16_t cx = x + 1 + ACTION_BAR_WIDTH / 2;
+  int64_t now = stopwatch_now_ms();
+  UiIcon icons[] = {up, select, down};
+  for (uint8_t i = 0; i < 3; ++i) {
+    bool held = (s_rail_held_mask & (uint8_t)(1u << i)) != 0;
+    uint16_t elapsed = FLIP_RAIL_RELEASE_MS;
+    if (!held && s_rail_release_ms[i] > 0 && now >= s_rail_release_ms[i]) {
+      int64_t d = now - s_rail_release_ms[i];
+      elapsed = d >= FLIP_RAIL_RELEASE_MS ? FLIP_RAIL_RELEASE_MS : (uint16_t)d;
+    }
+    int16_t nudge = flip_rail_nudge_x(held, elapsed);
+    ui_icon(ctx, icons[i], GPoint(cx + nudge, y[i]), 18, GColorWhite);
+  }
+}
+
+static void draw_timer_menu(GContext *ctx, GRect bounds) {
+  int16_t w = bounds.size.w, cx = w / 2;
+  fill(ctx, bounds, GColorWhite, 0);
+  ui_text(ctx, "TIMER", cx, 16, 2, GColorBlack, w - 16);
+  for (uint8_t i = 0; i < 4; ++i) {
+    int16_t y = 43 + i * 43 + (i == s_menu_row && s_feedback == FEEDBACK_MENU ? s_feedback_y : 0);
+    if (i == s_menu_row) fill(ctx, GRect(8, y, w - 16, 35), timer_color(), 7);
+    char value[20];
+    if (i < 3) snprintf(value, sizeof(value), "%u MIN", s_settings.quick_minutes[i]);
+    else snprintf(value, sizeof(value), "CUSTOM");
+    ui_text(ctx, value, cx, y + 10, 2, GColorBlack, w - 24);
+  }
+}
+
+static void draw_custom(GContext *ctx, GRect bounds, ScreenId screen) {
+  int16_t w = bounds.size.w, cx = w / 2;
+  int16_t field_w = (w - 24) / 2;
+  fill(ctx, bounds, GColorWhite, 0);
+  ui_text(ctx, "CUSTOM", cx, 16, 2, GColorBlack, w - 16);
+  for (uint8_t i = 0; i < 2; ++i) {
+    bool active = (screen == SCREEN_TIMER_CUSTOM_MIN) == (i == 0);
+    int16_t x = 8 + i * (field_w + 8) +
+      (active && s_feedback == FEEDBACK_FIELD_SWITCH ? s_feedback_y : 0);
+    int16_t y = active && s_feedback == FEEDBACK_FIELD ? s_feedback_y : 0;
+    if (active) fill(ctx, GRect(x, 64 + y, field_w, 90), timer_color(), 6);
+    char value[4];
+    snprintf(value, sizeof(value), "%02u", i ? s_custom_seconds : s_custom_minutes);
+    ui_text(ctx, value, x + field_w / 2, 83 + y, 5, GColorBlack, field_w - 4);
+    ui_text(ctx, i ? "SEC" : "MIN", x + field_w / 2, 134 + y, 2, GColorBlack, field_w - 4);
+  }
+  ui_text(ctx, ":", cx, 91, 3, GColorBlack, 8);
+  if (s_error_until_ms > stopwatch_now_ms()) {
+    ui_text(ctx, s_error_text[0] ? s_error_text : "EMPTY", cx, 184, 2, timer_color(), w - 16);
+  } else {
+    graphics_context_set_fill_color(ctx, screen == SCREEN_TIMER_CUSTOM_MIN ? GColorBlack : GColorLightGray);
+    graphics_fill_circle(ctx, GPoint(cx - 7, 190), 3);
+    graphics_context_set_fill_color(ctx, screen == SCREEN_TIMER_CUSTOM_SEC ? GColorBlack : GColorLightGray);
+    graphics_fill_circle(ctx, GPoint(cx + 7, 190), 3);
+  }
+}
+
+static void timer_face(GContext *ctx, GRect bounds, bool done) {
+  int16_t w = bounds.size.w - (done ? 0 : ACTION_BAR_WIDTH), cx = w / 2;
+  fill(ctx, bounds, timer_color(), 0);
+  ui_text(ctx, "TIMER", cx, 16, 2, GColorBlack, w - 16);
+  GPoint center = GPoint(cx, 118);
+  graphics_context_set_fill_color(ctx, GColorWhite);
+  graphics_fill_circle(ctx, center, 68);
+  char value[24];
+  if (done) {
+    ui_icon(ctx, UI_CHECK, GPoint(cx, 102), 40, GColorBlack);
+    ui_text(ctx, "DONE", cx, 145, 3, GColorBlack, 126);
+  } else {
+    int32_t remaining = timer_model_remaining(&s_timer, time(NULL));
+    s_last_timer_sec = remaining;
+    int32_t angle = s_timer.duration_sec > 0 ? (int64_t)remaining * TRIG_MAX_ANGLE / s_timer.duration_sec : 0;
+    if (angle > TRIG_MAX_ANGLE) angle = TRIG_MAX_ANGLE;
+    if (angle > 0) {
+      graphics_context_set_fill_color(ctx, GColorBlack);
+      graphics_fill_radial(ctx, GRect(cx - 71, 47, 142, 142), GOvalScaleModeFitCircle,
+                           7, 0, angle);
+    }
+    ui_time(value, sizeof(value), (int64_t)remaining * 1000, false);
+    ui_text(ctx, value, cx, 104, 4, GColorBlack, 126);
+    if (s_timer.state == TIMER_PAUSED) ui_text(ctx, "PAUSED", cx, 143, 2, GColorBlack, 126);
+    utility_rail(ctx, bounds, UI_NONE, s_timer.state == TIMER_PAUSED ? UI_PLAY : UI_PAUSE,
+                 s_timer.state == TIMER_PAUSED ? UI_RESET : UI_NONE, false);
+  }
+  if (timer_model_alarm_error()[0] && !done) {
+    draw_text(ctx, timer_model_alarm_error(), s_font_14_bold,
+              GRect(3, 199, w - 6, 23), GTextAlignmentCenter, GColorBlack);
+  } else {
+    ui_time(value, sizeof(value), (int64_t)s_timer.duration_sec * 1000, false);
+    ui_text(ctx, value, cx, 201, 2, GColorBlack, w - 16);
+  }
+}
+static void draw_timer_live(GContext *ctx, GRect bounds) { timer_face(ctx, bounds, false); }
+static void draw_timer_done(GContext *ctx, GRect bounds) { timer_face(ctx, bounds, true); }
+
+static GRect lantern_slot(int8_t slot, int16_t width) {
+  if (slot <= -2) return GRect(33, 42, width - 66, 0);
+  if (slot == -1) return GRect(25, 48, width - 50, 13);
+  if (slot == 0) return GRect(12, 65, width - 24, 104);
+  if (slot == 1) return GRect(25, 173, width - 50, 13);
+  return GRect(33, 191, width - 66, 0);
+}
+static int16_t mix(int16_t a, int16_t b, int16_t progress) {
+  return a + (b - a) * (int32_t)progress / 1000;
+}
+static void lantern_card(GContext *ctx, GRect card, uint8_t color, int16_t width) {
+  if (card.size.h <= 0) return;
+  GRect clip = card;
+  GRect viewport = GRect(0, 42, width, 149);
+  grect_clip(&clip, &viewport);
+  ui_clip_set(clip);
+  fill(ctx, card, GColorFromHEX(s_lantern_colors[color]), card.size.h > 30 ? 6 : 0);
+  if (card.size.h > 30) {
+    int16_t cy = card.origin.y + card.size.h / 2;
+    ui_text(ctx, s_lantern_names[color], width / 2, cy - 39, 2, GColorBlack, width - 40);
+    ui_icon(ctx, color == 2 ? UI_MOON : UI_SUN, GPoint(width / 2, cy + 15), 37, GColorBlack);
+  }
+  ui_clip_clear();
+}
+static void draw_flashlight(GContext *ctx, GRect bounds, const ScreenLayerData *data) {
+  uint8_t color = data->lantern_color % 3;
+  bool cycling = s_feedback == FEEDBACK_LANTERN;
+  int16_t progress = cycling ? flip_settle_progress(s_feedback_elapsed, s_feedback_duration) : 1000;
+  if (data->flashlight_on) {
+    fill(ctx, bounds, GColorFromHEX(s_lantern_colors[color]), 0);
+    if (cycling) {
+      // The illuminated screen follows the same direction, without flashing a blank frame.
+      if (progress > 1000) progress = 1000;
+      int16_t travel = bounds.size.h * progress / 1000;
+      int16_t y = s_feedback_direction > 0 ? -travel : travel;
+      fill(ctx, GRect(0, y, bounds.size.w, bounds.size.h),
+           GColorFromHEX(s_lantern_colors[s_lantern_old_color]), 0);
+    }
+    return;
+  }
+  int16_t w = bounds.size.w - ACTION_BAR_WIDTH, cx = w / 2;
+  fill(ctx, bounds, GColorBlack, 0);
+  ui_text(ctx, "LANTERN", cx, 18, 2, lantern_color(), w - 16);
+  if (cycling) {
+    GRect cards[5]; uint8_t colors[5];
+    for (int8_t slot = -2; slot <= 2; ++slot) {
+      GRect from = lantern_slot(slot, w), to = lantern_slot(slot - s_feedback_direction, w);
+      cards[slot + 2] = GRect(mix(from.origin.x, to.origin.x, progress),
+        mix(from.origin.y, to.origin.y, progress), mix(from.size.w, to.size.w, progress),
+        mix(from.size.h, to.size.h, progress));
+      colors[slot + 2] = (s_lantern_old_color + slot + 6) % 3;
+    }
+    // Larger foreground cards cover the thin cards behind them.
+    for (uint8_t i = 0; i < 5; ++i) for (uint8_t j = i + 1; j < 5; ++j) {
+      if (cards[i].size.h > cards[j].size.h) {
+        GRect card = cards[i]; cards[i] = cards[j]; cards[j] = card;
+        uint8_t c = colors[i]; colors[i] = colors[j]; colors[j] = c;
+      }
+    }
+    for (uint8_t i = 0; i < 5; ++i) lantern_card(ctx, cards[i], colors[i], w);
+  } else {
+    for (int8_t slot = -1; slot <= 1; ++slot)
+      lantern_card(ctx, lantern_slot(slot, w), (color + slot + 3) % 3, w);
+  }
+  ui_text(ctx, "OFF", cx, 202, 2, lantern_color(), w - 16);
+  utility_rail(ctx, bounds, UI_UP, UI_POWER, UI_DOWN, true);
+}
+
+static int64_t best_lap(void) {
+  if (s_stopwatch.lap_count == 0) {
+    s_stopwatch_best_count = 0;
+    s_stopwatch_best_lap = 0;
+    return 0;
+  }
+  if (s_stopwatch_best_count == s_stopwatch.lap_count) return s_stopwatch_best_lap;
+  int64_t best = s_stopwatch.laps[0];
+  for (uint8_t i = 1; i < s_stopwatch.lap_count; ++i)
+    if (s_stopwatch.laps[i] < best) best = s_stopwatch.laps[i];
+  s_stopwatch_best_lap = best;
+  s_stopwatch_best_count = s_stopwatch.lap_count;
+  return best;
+}
+static void stopwatch_rail(GContext *ctx, GRect bounds, ScreenId screen) {
+  if (screen == SCREEN_STOPWATCH_REVIEW) {
+    bool multi = s_stopwatch.lap_count > 1;
+    utility_rail(ctx, bounds, multi ? UI_UP : UI_NONE, UI_CHECK, multi ? UI_DOWN : UI_NONE, false);
+    return;
+  }
+  if (s_stopwatch.running) utility_rail(ctx, bounds, UI_LAP, UI_PAUSE, UI_STOP, false);
+  else utility_rail(ctx, bounds, s_stopwatch.lap_count ? UI_REVIEW : UI_NONE, UI_PLAY,
+      (s_stopwatch.accumulated_ms > 0 || s_stopwatch.lap_count > 0)
+          ? (screen == SCREEN_STOPWATCH_SUMMARY ? UI_RESET : UI_STOP)
+          : UI_NONE,
+      false);
+}
+static void stopwatch_time(GContext *ctx, int64_t ms, int16_t cx, int16_t y,
+                            uint8_t size, GColor ink, int16_t max_width) {
+  if (ms < 0) ms = 0;
+  char value[32];
+  ui_time(value, sizeof(value), ms, false);
+  ui_text(ctx, value, cx, y, size, ink, max_width);
+  snprintf(value, sizeof(value), ".%02ld", (long)(ms / 10 % 100));
+  ui_text(ctx, value, cx, y + size * 7 + 7, 2, ink, max_width);
+}
+static void draw_stopwatch(GContext *ctx, GRect bounds, ScreenId screen) {
+  int16_t w = bounds.size.w - ACTION_BAR_WIDTH, cx = w / 2;
+  int64_t elapsed = stopwatch_model_elapsed(&s_stopwatch, stopwatch_now_ms());
+  char value[32];
+  if (screen == SCREEN_STOPWATCH_REVIEW) {
+    fill(ctx, bounds, stopwatch_color(), 0);
+    ui_text(ctx, "LAPS", cx, 15, 2, GColorWhite, w - 16);
+    uint8_t i = s_lap_scroll < s_stopwatch.lap_count ? s_lap_scroll : 0;
+    int64_t ms = s_stopwatch.laps[i];
+    int16_t dy = s_feedback == FEEDBACK_REVIEW ? s_feedback_y : 0;
+    fill(ctx, GRect(8, 43 + dy, w - 16, 130), GColorWhite, 5);
+    snprintf(value, sizeof(value), "LAP %02u", i + 1);
+    ui_text(ctx, value, cx, 57 + dy, 2, GColorBlack, w - 28);
+    stopwatch_time(ctx, ms, cx, 92 + dy, 4, GColorBlack, w - 28);
+    if (ms == best_lap()) ui_text(ctx, "BEST", cx, 151 + dy, 2, stopwatch_color(), w - 28);
+    snprintf(value, sizeof(value), "%u / %u", i + 1, s_stopwatch.lap_count);
+    ui_text(ctx, value, cx, 193, 2, GColorWhite, w - 16);
+  } else if (screen == SCREEN_STOPWATCH_SUMMARY) {
+    fill(ctx, bounds, GColorWhite, 0);
+    fill(ctx, GRect(0, 0, w, 39), stopwatch_color(), 0);
+    ui_text(ctx, "SESSION", cx, 13, 2, GColorWhite, w - 16);
+    stopwatch_time(ctx, elapsed, cx, 55, 4, GColorBlack, w - 16);
+    ui_text_align(ctx, "LAPS", 15, 122, 2, GColorBlack, w - 30, -1);
+    snprintf(value, sizeof(value), "%02u", s_stopwatch.lap_count);
+    ui_text_align(ctx, value, w - 17, 122, 2, stopwatch_color(), w - 30, 1);
+    fill(ctx, GRect(12, 149, w - 24, 3), stopwatch_color(), 0);
+    ui_text(ctx, "BEST", cx, 166, 2, GColorBlack, w - 16);
+    if (s_stopwatch.lap_count) ui_time(value, sizeof(value), best_lap(), true);
+    else snprintf(value, sizeof(value), "--:--.--");
+    ui_text(ctx, value, cx, 193, 2, stopwatch_color(), w - 16);
+  } else {
+    fill(ctx, bounds, GColorWhite, 0);
+    fill(ctx, GRect(0, 0, w, 96), stopwatch_color(), 0);
+    if (!s_stopwatch.running && (elapsed > 0 || s_stopwatch.lap_count > 0)) snprintf(value, sizeof(value), "PAUSED");
+    else if (s_stopwatch.lap_count == STOPWATCH_MAX_LAPS) snprintf(value, sizeof(value), "CURRENT");
+    else snprintf(value, sizeof(value), "LAP %02u", s_stopwatch.lap_count + 1);
+    ui_text(ctx, value, cx, 12, 2, GColorWhite, w - 16);
+    int64_t current = elapsed > s_stopwatch.current_lap_start_ms ? elapsed - s_stopwatch.current_lap_start_ms : 0;
+    stopwatch_time(ctx, current, cx, 39, 4, GColorWhite, w - 18);
+    bool inserting = s_feedback == FEEDBACK_LAP;
+    uint8_t visible = inserting ? 4 : 3;
+    uint8_t count = s_stopwatch.lap_count > visible ? visible : s_stopwatch.lap_count;
+    int64_t longest = 1, previous_longest = 1;
+    int64_t best = best_lap();
+    for (uint8_t row = 0; row < count; ++row) {
+      int64_t lap = s_stopwatch.laps[s_stopwatch.lap_count - 1 - row];
+      if (row < 3 && lap > longest) longest = lap;
+      if (row > 0 && lap > previous_longest) previous_longest = lap;
+    }
+    int16_t dy = inserting ? -30 + 30 * (int32_t)flip_settle_progress(
+      s_feedback_elapsed, s_feedback_duration) / 1000 : 0;
+    if (!count) {
+      ui_icon(ctx, UI_LAP, GPoint(cx, 133), 32, stopwatch_color());
+      ui_text(ctx, "LAPS 00", cx, 163, 2, stopwatch_color(), w - 16);
+    }
+    ui_clip_set(GRect(0, 96, w, 99));
+    for (uint8_t row = 0; row < count; ++row) {
+      uint8_t i = s_stopwatch.lap_count - 1 - row;
+      int16_t y = 105 + row * 30 + dy;
+      snprintf(value, sizeof(value), "%u", i + 1);
+      ui_text_align(ctx, value, 12, y, 2, GColorBlack, 24, -1);
+      ui_time(value, sizeof(value), s_stopwatch.laps[i], true);
+      ui_text_align(ctx, value, w - 14, y, 2, GColorBlack, 112, 1);
+      int16_t width = (w - 24) * s_stopwatch.laps[i] / longest;
+      if (width > w - 24) width = w - 24;
+      if (inserting && row > 0) {
+        int16_t old_width = (w - 24) * s_stopwatch.laps[i] / previous_longest;
+        int16_t progress = flip_settle_progress(s_feedback_elapsed, s_feedback_duration);
+        width = mix(old_width, width, progress > 1000 ? 1000 : progress);
+      }
+      if (width < 5) width = 5;
+      fill(ctx, GRect(12, y + 19, width, 4),
+           s_stopwatch.laps[i] == best ? stopwatch_color() : GColorLightGray, 0);
+    }
+    ui_clip_clear();
+    fill(ctx, GRect(0, 200, w, bounds.size.h - 200), GColorBlack, 0);
+    char total[32]; ui_time(total, sizeof(total), elapsed, false);
+    snprintf(value, sizeof(value), "T %.28s", total);
+    ui_text(ctx, value, cx, 207, 2, GColorWhite, w - 16);
+  }
+  stopwatch_rail(ctx, bounds, screen);
+}
+
+static void draw_tally(GContext *ctx, GRect bounds) {
+  int16_t w = bounds.size.w - ACTION_BAR_WIDTH, cx = w / 2;
+  GColor amber = GColorFromHEX(0xFFAA00);
+  fill(ctx, bounds, GColorWhite, 0);
+  fill(ctx, GRect(0, 0, w, 44), amber, 0);
+  char value[24];
+  snprintf(value, sizeof(value), "TALLY %u", (unsigned)(s_tally.active + 1));
+  ui_text(ctx, value, cx, 15, 2, GColorBlack, w - 16);
+  int16_t dx = s_feedback == FEEDBACK_FIELD_SWITCH ? s_feedback_y * 2 : 0;
+  int16_t dy = s_feedback == FEEDBACK_FIELD ? s_feedback_y : 0;
+  snprintf(value, sizeof(value), "%ld", (long)s_tally.counts[s_tally.active]);
+  ui_text(ctx, value, cx + dx, 84 + dy, 6, GColorBlack, w - 14);
+  int32_t total = tally_model_total(&s_tally);
+  if (total != s_tally.counts[s_tally.active]) {
+    snprintf(value, sizeof(value), "ALL %ld", (long)total);
+    ui_text(ctx, value, cx, 166, 2, GColorDarkGray, w - 16);
+  }
+  for (uint8_t i = 0; i < TALLY_SLOT_COUNT; ++i) {
+    bool active = i == s_tally.active;
+    graphics_context_set_fill_color(ctx, active ? amber : GColorLightGray);
+    graphics_fill_circle(ctx, GPoint(cx + (i - 1) * 14, 198), active ? 4 : 3);
+  }
+  utility_rail(ctx, bounds, UI_PLUS, UI_NEXT, UI_MINUS, false);
+}
+
+static void draw_pomodoro(GContext *ctx, GRect bounds) {
+  int16_t w = bounds.size.w - ACTION_BAR_WIDTH, cx = w / 2;
+  bool is_break = s_pomo.state == POMO_BREAK_RUNNING ||
+                  s_pomo.state == POMO_BREAK_PAUSED ||
+                  s_pomo.state == POMO_BREAK_DONE;
+  bool is_done = s_pomo.state == POMO_WORK_DONE || s_pomo.state == POMO_BREAK_DONE;
+  bool is_paused = s_pomo.state == POMO_WORK_PAUSED || s_pomo.state == POMO_BREAK_PAUSED;
+  bool is_running = s_pomo.state == POMO_WORK_RUNNING || s_pomo.state == POMO_BREAK_RUNNING;
+  GColor accent = is_break ? GColorFromHEX(0x00AA55) : GColorFromHEX(0xFF0055);
+  fill(ctx, bounds, accent, 0);
+  const char *label = is_break ? (s_pomo.is_long_break ? "LONG" : "BREAK") : "FOCUS";
+  ui_text(ctx, label, cx, 14, 2, GColorWhite, w - 16);
+  graphics_context_set_fill_color(ctx, GColorWhite);
+  graphics_fill_circle(ctx, GPoint(cx, 112), 62);
+  char value[24];
+  if (is_done) {
+    ui_icon(ctx, UI_CHECK, GPoint(cx, 96), 36, GColorBlack);
+    ui_text(ctx, "DONE", cx, 138, 3, GColorBlack, 112);
+  } else {
+    int32_t remaining = pomodoro_model_remaining(&s_pomo, time(NULL));
+    s_last_pomo_sec = remaining;
+    int32_t angle = s_pomo.duration_sec > 0
+                        ? (int64_t)remaining * TRIG_MAX_ANGLE / s_pomo.duration_sec
+                        : 0;
+    if (angle > TRIG_MAX_ANGLE) angle = TRIG_MAX_ANGLE;
+    if (angle > 0) {
+      graphics_context_set_fill_color(ctx, GColorBlack);
+      graphics_fill_radial(ctx, GRect(cx - 65, 47, 130, 130), GOvalScaleModeFitCircle, 7, 0,
+                           angle);
+    }
+    ui_time(value, sizeof(value), (int64_t)remaining * 1000, false);
+    ui_text(ctx, value, cx, 98, 4, GColorBlack, 112);
+    if (is_paused) ui_text(ctx, "PAUSED", cx, 137, 2, GColorBlack, 112);
+  }
+  if (pomodoro_model_alarm_error()[0] && !is_done) {
+    draw_text(ctx, pomodoro_model_alarm_error(), s_font_14_bold,
+              GRect(3, 194, w - 6, 26), GTextAlignmentCenter, GColorWhite);
+  } else {
+    uint8_t total_r = s_pomo.total_rounds ? s_pomo.total_rounds : 4;
+    int16_t dots_w = (total_r - 1) * 12;
+    int16_t start_x = cx - dots_w / 2;
+    for (uint8_t i = 0; i < total_r; ++i) {
+      bool reached = (i + 1) <= s_pomo.round;
+      graphics_context_set_fill_color(ctx, reached ? GColorWhite : GColorDarkGray);
+      graphics_fill_circle(ctx, GPoint(start_x + i * 12, 189), reached ? 4 : 3);
+    }
+    snprintf(value, sizeof(value), "R%u/%u", (unsigned)s_pomo.round, (unsigned)total_r);
+    ui_text(ctx, value, cx, 203, 2, GColorWhite, w - 16);
+  }
+  UiIcon up = (is_running || is_paused) ? UI_NEXT : UI_NONE;
+  UiIcon sel = is_running ? UI_PAUSE : UI_PLAY;
+  UiIcon dn = (is_paused || is_done) ? UI_RESET : UI_NONE;
+  utility_rail(ctx, bounds, up, sel, dn, false);
+}
+
+static void draw_die_pips(GContext *ctx, GRect box, uint8_t value, uint8_t pip_r) {
+  fill(ctx, box, GColorWhite, 9);
+  int16_t q1 = box.origin.x + box.size.w / 4;
+  int16_t q2 = box.origin.x + box.size.w / 2;
+  int16_t q3 = box.origin.x + box.size.w * 3 / 4;
+  int16_t r1 = box.origin.y + box.size.h / 4;
+  int16_t r2 = box.origin.y + box.size.h / 2;
+  int16_t r3 = box.origin.y + box.size.h * 3 / 4;
+  graphics_context_set_fill_color(ctx, GColorBlack);
+  if (value == 1 || value == 3 || value == 5) graphics_fill_circle(ctx, GPoint(q2, r2), pip_r);
+  if (value >= 2) {
+    graphics_fill_circle(ctx, GPoint(q1, r1), pip_r);
+    graphics_fill_circle(ctx, GPoint(q3, r3), pip_r);
+  }
+  if (value >= 4) {
+    graphics_fill_circle(ctx, GPoint(q3, r1), pip_r);
+    graphics_fill_circle(ctx, GPoint(q1, r3), pip_r);
+  }
+  if (value == 6) {
+    graphics_fill_circle(ctx, GPoint(q1, r2), pip_r);
+    graphics_fill_circle(ctx, GPoint(q3, r2), pip_r);
+  }
+}
+
+static void draw_dice(GContext *ctx, GRect bounds) {
+  int16_t w = bounds.size.w - ACTION_BAR_WIDTH, cx = w / 2;
+  GColor purple = GColorFromHEX(0xAA55FF);
+  fill(ctx, bounds, purple, 0);
+  ui_text(ctx, dice_model_mode_name((DiceMode)s_dice.mode), cx, 16, 2, GColorWhite, w - 16);
+  bool rolling = s_feedback == FEEDBACK_DICE;
+  uint8_t v1 = rolling ? s_dice_anim_v1 : s_dice.value1;
+  uint8_t v2 = rolling ? s_dice_anim_v2 : s_dice.value2;
+  int16_t dy = rolling ? s_feedback_y : 0;
+  char value[20];
+  if (s_dice.mode == DICE_COIN) {
+    graphics_context_set_fill_color(ctx, GColorWhite);
+    graphics_fill_circle(ctx, GPoint(cx, 114 + dy), 56);
+    graphics_context_set_stroke_color(ctx, GColorBlack);
+    graphics_context_set_stroke_width(ctx, 2);
+    graphics_draw_circle(ctx, GPoint(cx, 114 + dy), 48);
+    ui_text(ctx, v1 ? "H" : "T", cx, 97 + dy, 5, GColorBlack, 80);
+    if (!rolling) ui_text(ctx, v1 ? "HEADS" : "TAILS", cx, 194, 2, GColorWhite, w - 16);
+  } else if (s_dice.mode == DICE_D6) {
+    draw_die_pips(ctx, GRect(cx - 50, 64 + dy, 100, 100), v1, 8);
+    if (!rolling) {
+      snprintf(value, sizeof(value), "%u", (unsigned)v1);
+      ui_text(ctx, value, cx, 194, 2, GColorWhite, w - 16);
+    }
+  } else if (s_dice.mode == DICE_2D6) {
+    draw_die_pips(ctx, GRect(11, 74 + dy, 68, 68), v1, 6);
+    draw_die_pips(ctx, GRect(87, 74 + dy, 68, 68), v2, 6);
+    if (!rolling) {
+      snprintf(value, sizeof(value), "TOTAL %u", (unsigned)(v1 + v2));
+      ui_text(ctx, value, cx, 186, 2, GColorWhite, w - 16);
+    }
+  } else if (s_dice.mode == DICE_D4) {
+    int16_t cy = 114 + dy;
+    if (s_d4_path) {
+      gpath_move_to(s_d4_path, GPoint(cx, cy));
+      graphics_context_set_fill_color(ctx, GColorWhite);
+      gpath_draw_filled(ctx, s_d4_path);
+      graphics_context_set_stroke_color(ctx, GColorBlack);
+      graphics_context_set_stroke_width(ctx, 3);
+      gpath_draw_outline(ctx, s_d4_path);
+    }
+    snprintf(value, sizeof(value), "%u", (unsigned)v1);
+    ui_text(ctx, value, cx, 114 + dy, 5, GColorBlack, 64);
+  } else if (s_dice.mode == DICE_D10) {
+    int16_t cy = 114 + dy;
+    if (s_d10_path) {
+      gpath_move_to(s_d10_path, GPoint(cx, cy));
+      graphics_context_set_fill_color(ctx, GColorWhite);
+      gpath_draw_filled(ctx, s_d10_path);
+      graphics_context_set_stroke_color(ctx, GColorLightGray);
+      graphics_context_set_stroke_width(ctx, 1);
+      graphics_draw_line(ctx, GPoint(cx, cy - 62), GPoint(cx - 24, cy + 2));
+      graphics_draw_line(ctx, GPoint(cx, cy - 62), GPoint(cx + 24, cy + 2));
+      graphics_draw_line(ctx, GPoint(cx - 56, cy - 14), GPoint(cx - 24, cy + 2));
+      graphics_draw_line(ctx, GPoint(cx + 56, cy - 14), GPoint(cx + 24, cy + 2));
+      graphics_draw_line(ctx, GPoint(cx - 24, cy + 2), GPoint(cx + 24, cy + 2));
+      graphics_draw_line(ctx, GPoint(cx - 24, cy + 2), GPoint(cx, cy + 62));
+      graphics_draw_line(ctx, GPoint(cx + 24, cy + 2), GPoint(cx, cy + 62));
+      graphics_context_set_stroke_color(ctx, GColorBlack);
+      graphics_context_set_stroke_width(ctx, 3);
+      gpath_draw_outline(ctx, s_d10_path);
+    }
+    snprintf(value, sizeof(value), "%u", (unsigned)v1);
+    ui_text(ctx, value, cx, (v1 >= 10 ? 99 : 95) + dy, v1 >= 10 ? 4 : 5, GColorBlack, 64);
+  } else {
+    int16_t cy = 114 + dy;
+    if (s_d20_path) {
+      gpath_move_to(s_d20_path, GPoint(cx, cy));
+      graphics_context_set_fill_color(ctx, GColorWhite);
+      gpath_draw_filled(ctx, s_d20_path);
+      graphics_context_set_stroke_color(ctx, GColorLightGray);
+      graphics_context_set_stroke_width(ctx, 1);
+      // Classic D20 inner equilateral triangle + corner facet struts.
+      GPoint t0 = GPoint(cx, cy - 34), t1 = GPoint(cx + 34, cy + 24), t2 = GPoint(cx - 34, cy + 24);
+      graphics_draw_line(ctx, t0, t1);
+      graphics_draw_line(ctx, t1, t2);
+      graphics_draw_line(ctx, t2, t0);
+      graphics_draw_line(ctx, t0, GPoint(cx, cy - 60));
+      graphics_draw_line(ctx, t0, GPoint(cx + 52, cy - 30));
+      graphics_draw_line(ctx, t0, GPoint(cx - 52, cy - 30));
+      graphics_draw_line(ctx, t1, GPoint(cx + 52, cy - 30));
+      graphics_draw_line(ctx, t1, GPoint(cx + 52, cy + 30));
+      graphics_draw_line(ctx, t1, GPoint(cx, cy + 60));
+      graphics_draw_line(ctx, t2, GPoint(cx - 52, cy - 30));
+      graphics_draw_line(ctx, t2, GPoint(cx - 52, cy + 30));
+      graphics_draw_line(ctx, t2, GPoint(cx, cy + 60));
+      graphics_context_set_stroke_color(ctx, GColorBlack);
+      graphics_context_set_stroke_width(ctx, 3);
+      gpath_draw_outline(ctx, s_d20_path);
+    }
+    snprintf(value, sizeof(value), "%u", (unsigned)v1);
+    ui_text(ctx, value, cx, 100 + dy, 4, GColorBlack, 58);
+    if (!rolling && s_dice.mode == DICE_D20) {
+      if (v1 == 20) ui_text(ctx, "CRIT!", cx, 194, 2, GColorWhite, w - 16);
+      else if (v1 == 1) ui_text(ctx, "FUMBLE", cx, 194, 2, GColorWhite, w - 16);
+    }
+  }
+  utility_rail(ctx, bounds, UI_UP, UI_DIE, UI_DOWN, false);
+}
+
+static void draw_compass(GContext *ctx, GRect bounds) {
+  int16_t w = bounds.size.w - ACTION_BAR_WIDTH, cx = w / 2, cy = 114;
+  GColor cyan = GColorFromHEX(0x00AAFF);
+  GColor amber = GColorFromHEX(0xFFAA00);
+  GColor coral = GColorFromHEX(0xFF5555);
+  fill(ctx, bounds, GColorBlack, 0);
+  char value[20];
+  if (s_compass_data.compass_status == CompassStatusUnavailable) {
+    ui_text(ctx, "NO SENSOR", cx, 14, 2, coral, w - 12);
+  } else if (s_compass_data.compass_status == CompassStatusDataInvalid) {
+    ui_text(ctx, "CALIBRATE", cx, 14, 2, amber, w - 12);
+  } else {
+    int deg = compass_clockwise_degrees(s_compass_data.magnetic_heading, TRIG_MAX_ANGLE);
+    snprintf(value, sizeof(value), "%s %03d", compass_cardinal_label(deg), deg);
+    ui_text(ctx, value, cx, 14, 2, GColorWhite, w - 12);
+  }
+  graphics_context_set_stroke_color(ctx, GColorWhite);
+  graphics_context_set_stroke_width(ctx, 2);
+  graphics_draw_circle(ctx, GPoint(cx, cy), 62);
+  for (int i = 0; i < 12; ++i) {
+    int16_t r_in = (i % 3 == 0) ? 52 : 56;
+    GPoint p1 = GPoint(cx + r_in * s_bezel_sin[i] / 1000,
+                       cy - r_in * s_bezel_cos[i] / 1000);
+    GPoint p2 = GPoint(cx + 62 * s_bezel_sin[i] / 1000,
+                       cy - 62 * s_bezel_cos[i] / 1000);
+    graphics_context_set_stroke_width(ctx, (i % 3 == 0) ? 3 : 1);
+    graphics_draw_line(ctx, p1, p2);
+  }
+  graphics_context_set_fill_color(ctx, cyan);
+  graphics_fill_circle(ctx, GPoint(cx, cy - 68), 3);
+
+  if (s_compass_data.compass_status != CompassStatusUnavailable &&
+      s_compass_data.compass_status != CompassStatusDataInvalid) {
+    int32_t h = s_compass_data.magnetic_heading;
+    int32_t sh = sin_lookup(h);
+    int32_t ch = cos_lookup(h);
+    GPoint north = GPoint(cx + 48 * sh / TRIG_MAX_RATIO,
+                          cy - 48 * ch / TRIG_MAX_RATIO);
+    GPoint south = GPoint(cx - 34 * sh / TRIG_MAX_RATIO,
+                          cy + 34 * ch / TRIG_MAX_RATIO);
+    graphics_context_set_stroke_color(ctx, GColorWhite);
+    graphics_context_set_stroke_width(ctx, 3);
+    graphics_draw_line(ctx, GPoint(cx, cy), south);
+    graphics_context_set_stroke_color(ctx, coral);
+    graphics_context_set_stroke_width(ctx, 5);
+    graphics_draw_line(ctx, GPoint(cx, cy), north);
+  }
+  graphics_context_set_fill_color(ctx, GColorWhite);
+  graphics_fill_circle(ctx, GPoint(cx, cy), 6);
+
+  if (s_compass_locked) {
+    int32_t lock_a = compass_locked_screen_angle(s_compass_data.magnetic_heading,
+                                                 s_compass_lock_cw_trig, TRIG_MAX_ANGLE);
+    GPoint marker = GPoint(cx + 62 * sin_lookup(lock_a) / TRIG_MAX_RATIO,
+                           cy - 62 * cos_lookup(lock_a) / TRIG_MAX_RATIO);
+    graphics_context_set_fill_color(ctx, cyan);
+    graphics_fill_circle(ctx, marker, 5);
+    int lock_deg = (int)((int64_t)s_compass_lock_cw_trig * 360 / TRIG_MAX_ANGLE) % 360;
+    snprintf(value, sizeof(value), "LOCK %03d", lock_deg);
+    ui_text(ctx, value, cx, 198, 2, cyan, w - 12);
+  } else if (s_compass_data.compass_status == CompassStatusDataInvalid) {
+    ui_text(ctx, "FIG 8", cx, 198, 2, amber, w - 12);
+  } else if (s_compass_data.compass_status == CompassStatusCalibrating) {
+    ui_text(ctx, "REFINE", cx, 198, 2, amber, w - 12);
+  } else if (s_compass_data.compass_status == CompassStatusCalibrated) {
+    ui_text(ctx, "READY", cx, 198, 2, cyan, w - 12);
+  }
+  bool can_lock = s_compass_data.compass_status != CompassStatusUnavailable &&
+                  s_compass_data.compass_status != CompassStatusDataInvalid;
+  utility_rail(ctx, bounds, UI_NONE,
+               can_lock ? (s_compass_locked ? UI_LOCK : UI_UNLOCK) : UI_NONE, UI_NONE, true);
+}
+
+static void draw_bt_rune(GContext *ctx, int16_t cx, int16_t cy, GColor color) {
+  graphics_context_set_stroke_color(ctx, color);
+  graphics_context_set_stroke_width(ctx, 2);
+  graphics_draw_line(ctx, GPoint(cx, cy - 7), GPoint(cx, cy + 7));
+  graphics_draw_line(ctx, GPoint(cx, cy - 7), GPoint(cx + 5, cy - 3));
+  graphics_draw_line(ctx, GPoint(cx + 5, cy - 3), GPoint(cx - 5, cy + 4));
+  graphics_draw_line(ctx, GPoint(cx, cy + 7), GPoint(cx + 5, cy + 3));
+  graphics_draw_line(ctx, GPoint(cx + 5, cy + 3), GPoint(cx - 5, cy - 4));
+}
+
+static void draw_phone(GContext *ctx, GRect bounds) {
+  int16_t w = bounds.size.w - ACTION_BAR_WIDTH, cx = w / 2;
+  GColor emerald = GColorFromHEX(0x00AA55);
+  GColor coral = GColorFromHEX(0xFF5555);
+  GColor blue = GColorFromHEX(0x0055FF);
+  GColor bg = s_phone_ringing ? coral : emerald;
+  fill(ctx, bounds, bg, 0);
+  ui_text(ctx, "FIND PHONE", cx, 14, 2, GColorWhite, w - 16);
+
+  // Card 1: Phone battery
+  fill(ctx, GRect(10, 40, w - 20, 96), GColorWhite, 8);
+  ui_text(ctx, s_phone_charging ? "CHARGING" : "BATTERY", cx, 48, 2,
+          s_phone_charging ? emerald : GColorDarkGray, w - 28);
+  char val[24];
+  if (s_phone_battery >= 0) snprintf(val, sizeof(val), "%d%%", (int)s_phone_battery);
+  else snprintf(val, sizeof(val), "--%%");
+  ui_text(ctx, val, cx, 69, 4, GColorBlack, w - 28);
+
+  int16_t bar_w = w - 44;
+  fill(ctx, GRect(22, 109, bar_w, 14), GColorLightGray, 4);
+  if (s_phone_battery > 0) {
+    int16_t fill_w = bar_w * s_phone_battery / 100;
+    if (fill_w < 6) fill_w = 6;
+    GColor bar_c = s_phone_battery <= 20 ? coral : s_phone_battery <= 40 ? GColorFromHEX(0xFFAA00) : emerald;
+    fill(ctx, GRect(22, 109, fill_w, 14), bar_c, 4);
+  }
+
+  // Card 2: Live Bluetooth connection status & link bars
+  fill(ctx, GRect(10, 144, w - 20, 36), GColorWhite, 8);
+  draw_bt_rune(ctx, 26, 162, s_bt_connected ? blue : GColorDarkGray);
+  draw_text(ctx, s_bt_connected ? "LINKED" : "OFFLINE", s_font_14_bold,
+            GRect(40, 152, 74, 20), GTextAlignmentLeft,
+            s_bt_connected ? GColorBlack : coral);
+  for (uint8_t i = 0; i < 3; ++i) {
+    int16_t bh = 6 + i * 5;
+    int16_t bx = 122 + i * 8;
+    int16_t by = 170 - bh;
+    fill(ctx, GRect(bx, by, 5, bh), s_bt_connected ? emerald : GColorLightGray, 1);
+  }
+
+  // Bottom status pill (no redundant button hint text)
+  fill(ctx, GRect(10, 188, w - 20, 30), GColorBlack, 7);
+  const char *cta = !s_bt_connected ? "NO BT LINK" :
+                    (s_phone_ringing ? "RINGING!" : (s_phone_can_ring ? "RING PHONE" : s_phone_status));
+  GColor cta_col = !s_bt_connected ? coral :
+                   (s_phone_ringing ? GColorFromHEX(0xFFCC00) :
+                   (s_phone_can_ring ? GColorFromHEX(0x55FFAA) : GColorWhite));
+  ui_text(ctx, cta, cx, 196, 2, cta_col, w - 28);
+
+  utility_rail(ctx, bounds, UI_REFRESH, s_phone_ringing ? UI_STOP : UI_BELL, UI_NONE, false);
+}
+
+static void draw_metronome(GContext *ctx, GRect bounds) {
+  int16_t w = bounds.size.w - ACTION_BAR_WIDTH, cx = w / 2;
+  GColor teal = GColorFromHEX(0x00AAAA);
+  GColor yellow = GColorFromHEX(0xFFCC00);
+  fill(ctx, bounds, teal, 0);
+  ui_text(ctx, "METRONOME", cx, 14, 2, GColorWhite, w - 12);
+
+  int16_t dy = s_feedback == FEEDBACK_FIELD ? s_feedback_y : 0;
+  fill(ctx, GRect(10, 42 + dy, w - 20, 88), GColorWhite, 9);
+  char val[16];
+  snprintf(val, sizeof(val), "%u", (unsigned)s_metro.bpm);
+  ui_text(ctx, val, cx, 55 + dy, 5, GColorBlack, w - 28);
+  ui_text(ctx, "BPM  4/4", cx, 102 + dy, 2, GColorDarkGray, w - 28);
+
+  // 4-beat visual pulse indicators (current fired beat is (beat + 3) % 4 while running)
+  uint8_t active_beat = s_metro.running ? (uint8_t)((s_metro.beat + METRONOME_BEATS_PER_BAR - 1) % METRONOME_BEATS_PER_BAR) : 255;
+  int16_t start_x = cx - 42;
+  for (uint8_t i = 0; i < METRONOME_BEATS_PER_BAR; ++i) {
+    bool lit = (i == active_beat);
+    GPoint pt = GPoint(start_x + i * 28, 156);
+    graphics_context_set_fill_color(ctx, GColorBlack);
+    graphics_fill_circle(ctx, pt, lit ? 11 : 8);
+    if (lit) {
+      graphics_context_set_fill_color(ctx, i == 0 ? yellow : GColorWhite);
+      graphics_fill_circle(ctx, pt, 8);
+    }
+  }
+
+  fill(ctx, GRect(14, 184, w - 28, 30), GColorBlack, 7);
+  ui_text(ctx, metronome_model_mode_label(s_metro.mode), cx, 192, 2, yellow, w - 36);
+
+  utility_rail(ctx, bounds, UI_PLUS, s_metro.running ? UI_PAUSE : UI_PLAY, UI_MINUS, false);
+}
+
+static void draw_interval(GContext *ctx, GRect bounds) {
+  int16_t w = bounds.size.w - ACTION_BAR_WIDTH, cx = w / 2;
+  bool is_rest = interval_model_is_rest(&s_interval);
+  bool is_done = s_interval.state == INTERVAL_COMPLETE;
+  bool is_paused = interval_model_is_paused(&s_interval);
+  bool is_running = interval_model_is_running(&s_interval);
+  GColor accent = is_rest ? GColorFromHEX(0x00AA55) : GColorFromHEX(0xFF5500);
+  fill(ctx, bounds, accent, 0);
+  const char *label = is_done ? "DONE" : (is_rest ? "REST" : (s_interval.state == INTERVAL_IDLE ? "READY" : "WORK"));
+  ui_text(ctx, label, cx, 14, 2, GColorWhite, w - 16);
+
+  graphics_context_set_fill_color(ctx, GColorWhite);
+  graphics_fill_circle(ctx, GPoint(cx, 111), 57);
+  char value[28];
+  if (is_done) {
+    ui_icon(ctx, UI_CHECK, GPoint(cx, 96), 34, GColorBlack);
+    ui_text(ctx, "DONE", cx, 134, 3, GColorBlack, 108);
+  } else {
+    int32_t remaining = interval_model_remaining(&s_interval, time(NULL));
+    s_last_interval_sec = remaining;
+    int32_t angle = s_interval.duration_sec > 0
+                        ? (int64_t)remaining * TRIG_MAX_ANGLE / s_interval.duration_sec
+                        : 0;
+    if (angle > TRIG_MAX_ANGLE) angle = TRIG_MAX_ANGLE;
+    if (angle > 0) {
+      graphics_context_set_fill_color(ctx, GColorBlack);
+      graphics_fill_radial(ctx, GRect(cx - 61, 50, 122, 122), GOvalScaleModeFitCircle, 5, 0, angle);
+    }
+    ui_time(value, sizeof(value), (int64_t)remaining * 1000, false);
+    ui_text(ctx, value, cx, 95, 4, GColorBlack, 108);
+    if (is_paused) {
+      ui_text(ctx, "PAUSED", cx, 132, 2, GColorDarkGray, 108);
+    } else if (is_rest) {
+      snprintf(value, sizeof(value), "WORK %u:%02u", (unsigned)(s_interval.work_sec / 60),
+               (unsigned)(s_interval.work_sec % 60));
+      ui_text(ctx, value, cx, 132, 1, GColorDarkGray, 100);
+    } else if (s_interval.round < s_interval.total_rounds) {
+      snprintf(value, sizeof(value), "REST %u:%02u", (unsigned)(s_interval.rest_sec / 60),
+               (unsigned)(s_interval.rest_sec % 60));
+      ui_text(ctx, value, cx, 132, 1, GColorDarkGray, 100);
+    } else {
+      ui_text(ctx, "FINAL ROUND", cx, 132, 1, GColorDarkGray, 100);
+    }
+  }
+  if (interval_model_alarm_error()[0] && !is_done) {
+    draw_text(ctx, interval_model_alarm_error(), s_font_14_bold,
+              GRect(3, 194, w - 6, 26), GTextAlignmentCenter, GColorWhite);
+  } else {
+    uint8_t total_r = s_interval.total_rounds ? s_interval.total_rounds : 6;
+    uint8_t dot_count = total_r <= 10 ? total_r : 10;
+    int16_t spacing = dot_count > 7 ? 10 : 12;
+    int16_t start_x = cx - (dot_count - 1) * spacing / 2;
+    uint8_t lit = total_r <= 10 ? s_interval.round
+                                : (uint8_t)((s_interval.round * dot_count + total_r - 1) / total_r);
+    for (uint8_t i = 0; i < dot_count; ++i) {
+      bool reached = (i + 1) <= lit;
+      graphics_context_set_fill_color(ctx, reached ? GColorWhite : GColorBlack);
+      graphics_fill_circle(ctx, GPoint(start_x + i * spacing, 189), reached ? 4 : 3);
+    }
+    snprintf(value, sizeof(value), "R%u/%u", (unsigned)s_interval.round, (unsigned)total_r);
+    ui_text(ctx, value, cx, 203, 2, GColorWhite, w - 16);
+  }
+  UiIcon up = (is_running || is_paused) ? UI_NEXT : UI_NONE;
+  UiIcon sel = is_running ? UI_PAUSE : UI_PLAY;
+  UiIcon dn = (is_paused || is_done) ? UI_RESET : UI_NONE;
+  utility_rail(ctx, bounds, up, sel, dn, false);
+}
+
+static void draw_tip(GContext *ctx, GRect bounds) {
+  int16_t w = bounds.size.w - ACTION_BAR_WIDTH, cx = w / 2;
+  GColor green = GColorFromHEX(0x55AA00);
+  GColor lime = GColorFromHEX(0xAAFF55);
+  GColor row_bg = GColorFromHEX(0xEEEEEE);
+  int16_t dy = s_feedback == FEEDBACK_FIELD ? s_feedback_y : 0;
+  fill(ctx, bounds, GColorWhite, 0);
+  fill(ctx, GRect(0, 0, w, 34), green, 0);
+  ui_text(ctx, "TIP & SPLIT", cx, 11, 2, GColorWhite, w - 12);
+
+  char val[48];
+  bool b_act = s_tip.active_field == TIP_FIELD_BILL;
+  int16_t by = 42 + (b_act ? dy / 2 : 0);
+  fill(ctx, GRect(10, by, w - 20, 40), b_act ? green : row_bg, 7);
+  ui_text_align(ctx, "BILL", 18, by + 13, 2, b_act ? GColorWhite : GColorDarkGray, 52, -1);
+  if (s_tip.bill_cents % 100 == 0) snprintf(val, sizeof(val), "$%ld", (long)(s_tip.bill_cents / 100));
+  else snprintf(val, sizeof(val), "$%ld.%02ld", (long)(s_tip.bill_cents / 100), (long)(s_tip.bill_cents % 100));
+  ui_text_align(ctx, val, w - 18, by + 9, 3, b_act ? GColorWhite : GColorBlack, 92, 1);
+
+  bool t_act = s_tip.active_field == TIP_FIELD_TIP;
+  int16_t ty = 88 + (t_act ? dy / 2 : 0);
+  fill(ctx, GRect(10, ty, w - 20, 34), t_act ? green : row_bg, 7);
+  ui_text_align(ctx, "TIP", 18, ty + 10, 2, t_act ? GColorWhite : GColorDarkGray, 50, -1);
+  snprintf(val, sizeof(val), "%u%%", (unsigned)s_tip.tip_pct);
+  ui_text_align(ctx, val, w - 18, ty + 7, 3, t_act ? GColorWhite : GColorBlack, 86, 1);
+
+  bool s_act = s_tip.active_field == TIP_FIELD_SPLIT;
+  int16_t sy = 128 + (s_act ? dy / 2 : 0);
+  fill(ctx, GRect(10, sy, w - 20, 34), s_act ? green : row_bg, 7);
+  ui_text_align(ctx, "SPLIT", 18, sy + 10, 2, s_act ? GColorWhite : GColorDarkGray, 60, -1);
+  snprintf(val, sizeof(val), "/ %u", (unsigned)s_tip.split_count);
+  ui_text_align(ctx, val, w - 18, sy + 7, 3, s_act ? GColorWhite : GColorBlack, 76, 1);
+
+  int32_t tip_c = tip_model_tip_cents(&s_tip);
+  int32_t tot_c = s_tip.bill_cents + tip_c;
+  int32_t ea_c = tip_model_per_person_cents(&s_tip);
+  fill(ctx, GRect(10, 170, w - 20, 48), GColorBlack, 8);
+  snprintf(val, sizeof(val), "$%ld.%02ld EA", (long)(ea_c / 100), (long)(ea_c % 100));
+  ui_text(ctx, val, cx, 177, 2, lime, w - 26);
+  snprintf(val, sizeof(val), "TIP $%ld.%02ld · TOT $%ld.%02ld",
+           (long)(tip_c / 100), (long)(tip_c % 100), (long)(tot_c / 100), (long)(tot_c % 100));
+  draw_text(ctx, val, s_font_14_bold, GRect(12, 196, w - 24, 18), GTextAlignmentCenter, GColorLightGray);
+
+  utility_rail(ctx, bounds, UI_PLUS, UI_NEXT, UI_MINUS, false);
+}
+
+static int16_t world_clock_home_offset_min(time_t now) {
+  if (clock_is_timezone_set()) {
+    struct tm *lt = localtime(&now);
+    if (lt) return (int16_t)(lt->tm_gmtoff / 60);
+  }
+  return s_settings.wc_offset_min[0];
+}
+
+static void draw_world_clock(GContext *ctx, GRect bounds) {
+  int16_t w = bounds.size.w - ACTION_BAR_WIDTH, cx = w / 2;
+  GColor bg = GColorFromHEX(0x0055AA);
+  GColor sub_bg = GColorFromHEX(0x003377);
+  GColor sub_txt = GColorFromHEX(0xAACCFF);
+  GColor amber = GColorFromHEX(0xFFAA00);
+  time_t now = time(NULL);
+  s_last_wc_min = (int32_t)(now / 60);
+  int16_t home_off = world_clock_home_offset_min(now);
+
+  fill(ctx, bounds, bg, 0);
+  ui_text(ctx, "WORLD CLOCK", cx, 14, 2, GColorWhite, w - 12);
+
+  uint8_t sel = s_wc.selected < FLIP_WC_CITY_COUNT ? s_wc.selected : 0;
+  WorldClockView hero;
+  world_clock_compute(now, home_off, s_settings.wc_offset_min[sel], s_wc.scrub_hours, &hero);
+  char val[24], off_buf[16];
+  world_clock_format_offset(hero.diff_min, off_buf, sizeof(off_buf));
+
+  fill(ctx, GRect(10, 38, w - 20, 90), GColorWhite, 9);
+  draw_text(ctx, s_settings.wc_label[sel], s_font_14_bold,
+            GRect(18, 43, 88, 18), GTextAlignmentLeft, bg);
+  ui_text_align(ctx, off_buf, w - 18, 47, 1, GColorDarkGray, 48, 1);
+  snprintf(val, sizeof(val), "%02u:%02u", (unsigned)hero.hour24, (unsigned)hero.minute);
+  ui_text(ctx, val, cx, 71, 4, GColorBlack, w - 28);
+  if (s_wc.scrubbing) {
+    if (s_wc.scrub_hours == 0) snprintf(val, sizeof(val), "SCRUB LIVE");
+    else snprintf(val, sizeof(val), "SCRUB %+dH", (int)s_wc.scrub_hours);
+    ui_text(ctx, val, cx, 108, 1, amber, w - 28);
+  } else {
+    snprintf(val, sizeof(val), "%s - %s", world_clock_wday_name(hero.wday),
+             hero.is_day ? "DAY" : "NIGHT");
+    ui_text(ctx, val, cx, 108, 1, GColorDarkGray, w - 28);
+  }
+
+  uint8_t row = 0;
+  for (uint8_t i = 0; i < FLIP_WC_CITY_COUNT && row < 2; ++i) {
+    if (i == sel) continue;
+    WorldClockView v;
+    world_clock_compute(now, home_off, s_settings.wc_offset_min[i], s_wc.scrub_hours, &v);
+    int16_t ry = 136 + row * 42;
+    fill(ctx, GRect(10, ry, w - 20, 36), sub_bg, 7);
+    draw_text(ctx, s_settings.wc_label[i], s_font_14_bold,
+              GRect(18, ry + 9, 82, 18), GTextAlignmentLeft, sub_txt);
+    snprintf(val, sizeof(val), "%02u:%02u", (unsigned)v.hour24, (unsigned)v.minute);
+    ui_text_align(ctx, val, w - 18, ry + 11, 2, GColorWhite, 64, 1);
+    ++row;
+  }
+
+  utility_rail(ctx, bounds, s_wc.scrubbing ? UI_PLUS : UI_UP,
+               UI_CLOCK, s_wc.scrubbing ? UI_MINUS : UI_DOWN, false);
+}
+
+static void canvas_update(Layer *layer, GContext *ctx) {
+  GRect bounds = layer_get_bounds(layer);
+  ScreenLayerData *data = screen_layer_data(layer);
+  switch (data->screen) {
+    case SCREEN_PREVIEW: draw_preview(ctx, bounds, data->tile); break;
+    case SCREEN_TIMER_MENU: draw_timer_menu(ctx, bounds); break;
+    case SCREEN_TIMER_CUSTOM_MIN:
+    case SCREEN_TIMER_CUSTOM_SEC: draw_custom(ctx, bounds, data->screen); break;
+    case SCREEN_TIMER_LIVE: draw_timer_live(ctx, bounds); break;
+    case SCREEN_TIMER_DONE: draw_timer_done(ctx, bounds); break;
+    case SCREEN_FLASHLIGHT: draw_flashlight(ctx, bounds, data); break;
+    case SCREEN_STOPWATCH:
+    case SCREEN_STOPWATCH_REVIEW:
+    case SCREEN_STOPWATCH_SUMMARY: draw_stopwatch(ctx, bounds, data->screen); break;
+    case SCREEN_TALLY: draw_tally(ctx, bounds); break;
+    case SCREEN_POMODORO: draw_pomodoro(ctx, bounds); break;
+    case SCREEN_DICE: draw_dice(ctx, bounds); break;
+    case SCREEN_COMPASS: draw_compass(ctx, bounds); break;
+    case SCREEN_PHONE: draw_phone(ctx, bounds); break;
+    case SCREEN_METRONOME: draw_metronome(ctx, bounds); break;
+    case SCREEN_INTERVAL: draw_interval(ctx, bounds); break;
+    case SCREEN_TIP: draw_tip(ctx, bounds); break;
+    case SCREEN_WORLD_CLOCK: draw_world_clock(ctx, bounds); break;
+  }
+}
+
+static void activate_timer(void) {
+  if (s_timer.state == TIMER_RUNNING || s_timer.state == TIMER_PAUSED) {
+    enter_screen(SCREEN_TIMER_LIVE);
+  } else if (s_timer.state == TIMER_EXPIRED) {
+    if (!s_timer.alerted) {
+      s_timer_return = SCREEN_TIMER_MENU;
+      enter_screen(SCREEN_TIMER_DONE);
+      start_timer_alert();
+      timer_model_mark_alerted(&s_timer);
+    } else {
+      enter_screen(SCREEN_TIMER_DONE);
+    }
+  } else {
+    s_menu_row = 0;
+    enter_screen(SCREEN_TIMER_MENU);
+  }
+}
+
+static void interval_event_foreground(IntervalEvent evt) {
+  if (evt == INTERVAL_EVT_NONE) return;
+  if (s_exiting) { s_exiting = false; cancel_motion(); }
+  s_tile = TILE_INTERVAL;
+  if (evt == INTERVAL_EVT_COMPLETE) {
+    bool should_alert = !s_interval.alerted;
+    enter_screen(SCREEN_INTERVAL);
+    if (should_alert) {
+      start_timer_alert();
+      interval_model_mark_alerted(&s_interval);
+    }
+  } else {
+    bool to_work = evt == INTERVAL_EVT_TO_WORK;
+    if (s_screen != SCREEN_INTERVAL) enter_screen(SCREEN_INTERVAL);
+    else if (s_canvas) layer_mark_dirty(s_canvas);
+    vibes_double_pulse();
+    speaker_play_interval_cue(to_work);
+    schedule_refresh();
+  }
+}
+
+static void pomo_expired_foreground(void) {
+  if (s_exiting) { s_exiting = false; cancel_motion(); }
+  s_tile = TILE_POMODORO;
+  bool should_alert = !s_pomo.alerted;
+  enter_screen(SCREEN_POMODORO);
+  if (should_alert) {
+    start_timer_alert();
+    pomodoro_model_mark_alerted(&s_pomo);
+  }
+}
+
+static void dice_roll_start(int8_t direction) {
+  dice_model_roll(&s_dice);
+  s_dice_anim_v1 = s_dice.value1;
+  s_dice_anim_v2 = s_dice.value2;
+  feedback_start(FEEDBACK_DICE, 240, direction);
+}
+
+static void activate_tile(void) {
+  if (s_tile == TILE_TIMER) {
+    activate_timer();
+  } else if (s_tile == TILE_FLASHLIGHT) {
+    s_flashlight_on = true;
+    enter_screen(SCREEN_FLASHLIGHT);
+  } else if (s_tile == TILE_STOPWATCH) {
+    enter_screen(SCREEN_STOPWATCH);
+  } else if (s_tile == TILE_TALLY) {
+    enter_screen(SCREEN_TALLY);
+  } else if (s_tile == TILE_POMODORO) {
+    pomodoro_model_reconcile(&s_pomo, time(NULL));
+    if ((s_pomo.state == POMO_WORK_DONE || s_pomo.state == POMO_BREAK_DONE) && !s_pomo.alerted) {
+      pomo_expired_foreground();
+    } else {
+      enter_screen(SCREEN_POMODORO);
+    }
+  } else if (s_tile == TILE_DICE) {
+    enter_screen(SCREEN_DICE);
+    dice_roll_start(1);
+  } else if (s_tile == TILE_COMPASS) {
+    enter_screen(SCREEN_COMPASS);
+  } else if (s_tile == TILE_PHONE) {
+    enter_screen(SCREEN_PHONE);
+    if (s_bt_connected) send_watch_request(MESSAGE_KEY_PhoneAction, 2);
+  } else if (s_tile == TILE_METRONOME) {
+    enter_screen(SCREEN_METRONOME);
+  } else if (s_tile == TILE_INTERVAL) {
+    IntervalEvent evt = interval_model_reconcile(&s_interval, time(NULL));
+    if (evt == INTERVAL_EVT_COMPLETE || (s_interval.state == INTERVAL_COMPLETE && !s_interval.alerted)) {
+      interval_event_foreground(INTERVAL_EVT_COMPLETE);
+    } else {
+      enter_screen(SCREEN_INTERVAL);
+    }
+  } else if (s_tile == TILE_TIP) {
+    enter_screen(SCREEN_TIP);
+  } else {
+    enter_screen(SCREEN_WORLD_CLOCK);
+  }
+}
+
+static void dwell_tick(void *context) {
+  s_dwell_timer = NULL;
+  uint16_t generation = (uint16_t)(uintptr_t)context;
+  if (generation == s_dwell_generation && s_screen == SCREEN_PREVIEW && !s_dwell_suppressed) {
+    start_preview_motion(MOTION_LINGER_TUG, flip_linger_tug_duration(s_settings.linger_ms));
+  }
+}
+
+static void start_preview_dwell(void) {
+  stop_app_timer(&s_dwell_timer);
+  ++s_dwell_generation;
+  if (s_screen == SCREEN_PREVIEW && !s_dwell_suppressed) {
+    uint16_t tug_ms = flip_linger_tug_duration(s_settings.linger_ms);
+    uint16_t wait_ms = s_settings.linger_ms > tug_ms ? (uint16_t)(s_settings.linger_ms - tug_ms) : 1;
+    s_dwell_timer = app_timer_register(wait_ms, dwell_tick,
+                                       (void *)(uintptr_t)s_dwell_generation);
+  }
+}
+
+static bool stopwatch_screen(void) {
+  return s_screen == SCREEN_STOPWATCH || s_screen == SCREEN_STOPWATCH_REVIEW ||
+         s_screen == SCREEN_STOPWATCH_SUMMARY;
+}
+
+static void timer_expired_foreground(void) {
+  if (s_screen != SCREEN_TIMER_DONE) {
+    if (!s_exiting && s_screen != SCREEN_PREVIEW && s_screen != SCREEN_TIMER_MENU) {
+      s_timer_return = s_screen;
+      s_timer_return_tile = s_tile;
+    } else {
+      s_timer_return = SCREEN_TIMER_MENU;
+      s_timer_return_tile = TILE_TIMER;
+    }
+  }
+  // An alarm delivered during the departure belongs on screen, not behind an exit.
+  if (s_exiting) { s_exiting = false; cancel_motion(); }
+  s_tile = TILE_TIMER;
+  bool should_alert = !s_timer.alerted;
+  enter_screen(SCREEN_TIMER_DONE);
+  if (should_alert) {
+    start_timer_alert();
+    timer_model_mark_alerted(&s_timer);
+  }
+}
+
+static bool pomo_running(void) {
+  return s_pomo.state == POMO_WORK_RUNNING || s_pomo.state == POMO_BREAK_RUNNING;
+}
+
+static void refresh_tick(void *context) {
+  s_refresh_timer = NULL;
+  time_t now = time(NULL);
+  int64_t now_ms = stopwatch_now_ms();
+  TimerRunState timer_before = (TimerRunState)s_timer.state;
+  timer_model_reconcile(&s_timer, now);
+  if (timer_before == TIMER_RUNNING && s_timer.state == TIMER_EXPIRED) {
+    timer_expired_foreground();
+    return;
+  }
+  bool pomo_was_running = pomo_running();
+  pomodoro_model_reconcile(&s_pomo, now);
+  if (pomo_was_running && (s_pomo.state == POMO_WORK_DONE || s_pomo.state == POMO_BREAK_DONE)) {
+    pomo_expired_foreground();
+    return;
+  }
+  IntervalEvent iv_evt = interval_model_reconcile(&s_interval, now);
+  if (iv_evt != INTERVAL_EVT_NONE) {
+    interval_event_foreground(iv_evt);
+    return;
+  }
+  bool dirty = false;
+  if (s_screen == SCREEN_STOPWATCH && s_stopwatch.running) {
+    dirty = true;
+  } else if (s_screen == SCREEN_TIMER_LIVE && timer_model_remaining(&s_timer, now) != s_last_timer_sec) {
+    dirty = true;
+  } else if (s_screen == SCREEN_POMODORO && pomodoro_model_remaining(&s_pomo, now) != s_last_pomo_sec) {
+    dirty = true;
+  } else if (s_screen == SCREEN_INTERVAL && interval_model_remaining(&s_interval, now) != s_last_interval_sec) {
+    dirty = true;
+  } else if (s_screen == SCREEN_WORLD_CLOCK && (int32_t)(now / 60) != s_last_wc_min) {
+    dirty = true;
+  }
+  if (s_error_until_ms > 0 && now_ms >= s_error_until_ms) {
+    s_error_until_ms = 0;
+    dirty = true;
+  }
+  if (dirty && s_canvas) layer_mark_dirty(s_canvas);
+  schedule_refresh();
+}
+
+static void schedule_refresh(void) {
+  stop_app_timer(&s_refresh_timer);
+  if (!s_in_focus || s_exiting) return;
+  uint32_t delay = 0;
+  int64_t now_ms = stopwatch_now_ms();
+  if (s_screen == SCREEN_STOPWATCH && s_stopwatch.running) {
+    delay = 50;
+  } else if ((s_screen == SCREEN_TIMER_LIVE && s_timer.state == TIMER_RUNNING) ||
+             (s_timer.state == TIMER_RUNNING && !s_timer.alarm_armed) ||
+             (s_screen == SCREEN_POMODORO && pomo_running()) ||
+             (pomo_running() && !s_pomo.alarm_armed) ||
+             (s_screen == SCREEN_INTERVAL && interval_model_is_running(&s_interval)) ||
+             (interval_model_is_running(&s_interval) && !s_interval.alarm_armed)) {
+    delay = 250;
+  } else if (s_screen == SCREEN_WORLD_CLOCK) {
+    time_t now = time(NULL);
+    delay = (uint32_t)((60 - (now % 60)) * 1000);
+    if (delay < 250) delay = 250;
+  } else if (s_error_until_ms > now_ms) {
+    int64_t rem = s_error_until_ms - now_ms;
+    delay = rem < 1 ? 1 : (uint32_t)rem;
+  }
+  if (delay) s_refresh_timer = app_timer_register(delay, refresh_tick, NULL);
+}
+
+static void cancel_motion(void) {
+  stop_app_timer(&s_motion_timer);
+  if (!s_canvas || !s_previous_canvas || !s_previous_clip) return;
+  GRect bounds = layer_get_bounds(window_get_root_layer(s_window));
+  layer_set_frame(s_canvas, bounds);
+  layer_set_frame(s_previous_clip, bounds);
+  layer_set_frame(s_previous_canvas, bounds);
+  layer_set_hidden(s_previous_clip, true);
+  layer_insert_below_sibling(s_previous_clip, s_canvas);
+  s_motion_kind = MOTION_NONE;
+  s_motion_has_previous = false;
+  s_launch_reveal = false;
+  layer_mark_dirty(s_canvas);
+}
+
+static void complete_motion(void) {
+  if (s_exiting) { complete_exit(); return; }
+  MotionKind finished = s_motion_kind;
+  cancel_motion();
+  if ((finished == MOTION_POGO || finished == MOTION_RETURN_CAROUSEL) &&
+      s_screen == SCREEN_PREVIEW) {
+    if (s_entry_active && !s_entry_timer) {
+      entry_anim_tick(NULL);
+    }
+    if (finished == MOTION_POGO && !s_dwell_suppressed) {
+      start_preview_dwell();
+    }
+  } else if (finished == MOTION_LINGER_TUG && s_screen == SCREEN_PREVIEW && !s_dwell_suppressed) {
+    s_linger_snapping = true;
+    activate_tile();
+    s_linger_snapping = false;
+  }
+}
+
+static void start_preview_motion(MotionKind kind, uint16_t duration) {
+  cancel_motion();
+  if (kind == MOTION_LINGER_TUG) stop_entry_anim();
+  s_motion_kind = kind;
+  s_motion_duration = duration;
+  s_motion_elapsed = 0;
+  s_motion_has_previous = false;
+  s_motion_started = stopwatch_now_ms();
+  motion_tick(NULL);
+}
+
+static void motion_tick(void *context) {
+  s_motion_timer = NULL;
+  if (!s_canvas || !s_previous_canvas || s_motion_kind == MOTION_NONE) return;
+  int64_t elapsed = stopwatch_now_ms() - s_motion_started;
+  // Phone clock corrections must never turn a short animation into a long wait.
+  if (elapsed < s_motion_elapsed) {
+    complete_motion();
+    return;
+  }
+  s_motion_elapsed = elapsed < 0 ? 0 : elapsed > s_motion_duration ? s_motion_duration : elapsed;
+  if (s_motion_elapsed >= s_motion_duration) {
+    complete_motion();
+    return;
+  }
+  GRect bounds = layer_get_bounds(window_get_root_layer(s_window));
+  if (s_motion_kind == MOTION_EXIT) {
+    int32_t remaining = 1000 - (int32_t)s_motion_elapsed * 1000 / s_motion_duration;
+    int32_t progress = 1000 - remaining * remaining / 1000 * remaining / 1000;
+    layer_set_frame(s_canvas, GRect(bounds.size.w * progress / 1000, 0,
+                                    bounds.size.w, bounds.size.h));
+  } else if (s_motion_kind == MOTION_SLIDE) {
+    int32_t remaining = 1000 - (int32_t)s_motion_elapsed * 1000 / s_motion_duration;
+    int32_t progress = 1000 - remaining * remaining / 1000 * remaining / 1000;
+    int16_t travel = bounds.size.h * progress / 1000;
+    layer_set_frame(s_canvas, GRect(0, s_motion_direction * (bounds.size.h - travel),
+                                   bounds.size.w, bounds.size.h));
+    if (s_motion_has_previous)
+      layer_set_frame(s_previous_canvas, GRect(0, -s_motion_direction * travel,
+                                              bounds.size.w, bounds.size.h));
+  } else if (s_motion_kind == MOTION_PUNCH) {
+    int16_t width = flip_punch_width(s_motion_elapsed, bounds.size.w);
+    layer_set_frame(s_previous_clip, GRect(0, 0, width, bounds.size.h));
+    layer_set_hidden(s_previous_clip, width == 0);
+    layer_mark_dirty(s_previous_canvas);
+  } else if (s_motion_kind == MOTION_LINGER_SNAP) {
+    int16_t width = flip_linger_wipe_width(s_motion_elapsed, bounds.size.w);
+    layer_set_frame(s_previous_clip, GRect(0, 0, width, bounds.size.h));
+    layer_set_hidden(s_previous_clip, width == 0);
+    layer_mark_dirty(s_previous_canvas);
+  } else if (s_motion_kind == MOTION_RETURN_CAROUSEL) {
+    int16_t rx = flip_return_reveal_x(s_motion_elapsed, bounds.size.w);
+    int16_t rem_w = bounds.size.w - rx;
+    layer_set_frame(s_previous_clip, GRect(rx, 0, rem_w, bounds.size.h));
+    layer_set_frame(s_previous_canvas, GRect(-rx, 0, bounds.size.w, bounds.size.h));
+    layer_set_hidden(s_previous_clip, rem_w <= 0);
+    layer_mark_dirty(s_canvas);
+    layer_mark_dirty(s_previous_canvas);
+  } else {
+    layer_mark_dirty(s_canvas);
+  }
+  s_motion_timer = app_timer_register(flip_motion_next_delay(s_motion_elapsed, s_motion_duration),
+                                     motion_tick, NULL);
+}
+
+static void start_motion(ScreenId old_screen, TileId old_tile, int8_t direction) {
+  cancel_motion();
+  ScreenLayerData *old_data = screen_layer_data(s_previous_canvas);
+  *old_data = *screen_layer_data(s_canvas);
+  old_data->screen = old_screen;
+  old_data->tile = old_tile;
+  ScreenLayerData *new_data = screen_layer_data(s_canvas);
+  new_data->screen = s_screen;
+  new_data->tile = s_tile;
+  new_data->flashlight_on = s_flashlight_on;
+  new_data->lantern_color = s_lantern_color;
+  s_motion_old_tile = old_tile;
+  s_motion_has_previous = true;
+  s_motion_direction = direction < 0 ? -1 : 1;
+  s_motion_elapsed = 0;
+  if (old_screen == SCREEN_PREVIEW && s_screen == SCREEN_PREVIEW) {
+    s_motion_kind = MOTION_POGO;
+    s_motion_duration = FLIP_POGO_MS;
+    start_entry_anim(s_tile, 115);
+  } else if (old_screen == SCREEN_PREVIEW && s_linger_snapping) {
+    stop_entry_anim();
+    s_motion_kind = MOTION_LINGER_SNAP;
+    s_motion_duration = FLIP_LINGER_SNAP_MS;
+    layer_insert_above_sibling(s_previous_clip, s_canvas);
+    layer_set_hidden(s_previous_clip, false);
+  } else if (old_screen != SCREEN_PREVIEW && s_screen == SCREEN_PREVIEW) {
+    s_motion_kind = MOTION_RETURN_CAROUSEL;
+    s_motion_duration = FLIP_RETURN_CAROUSEL_MS;
+    start_entry_anim(s_tile, 90);
+    layer_insert_above_sibling(s_previous_clip, s_canvas);
+    layer_set_hidden(s_previous_clip, false);
+  } else if (old_screen == SCREEN_PREVIEW || direction >= 0) {
+    s_motion_kind = MOTION_PUNCH;
+    s_motion_duration = FLIP_PUNCH_MS;
+    layer_insert_above_sibling(s_previous_clip, s_canvas);
+    layer_set_hidden(s_previous_clip, false);
+  } else {
+    s_motion_kind = MOTION_SLIDE;
+    s_motion_duration = 165;
+    layer_set_hidden(s_previous_clip, false);
+  }
+  s_motion_started = stopwatch_now_ms();
+  layer_mark_dirty(s_previous_canvas);
+  layer_mark_dirty(s_canvas);
+  motion_tick(NULL);
+}
+
+static void start_launch_motion(void) {
+  cancel_motion();
+  if (s_screen != SCREEN_PREVIEW) return; // An alarm must be visible immediately.
+  s_motion_kind = MOTION_POGO;
+  s_motion_duration = FLIP_POGO_MS;
+  s_motion_direction = flip_launch_motion_direction(s_forward_button, BUTTON_ID_UP);
+  s_motion_elapsed = 0;
+  s_motion_started = stopwatch_now_ms();
+  start_entry_anim(s_tile, 115);
+  s_launch_reveal = true;
+  motion_tick(NULL);
+}
+
+static void clear_pressed_buttons(void) {
+  memset(s_direction_pressed_here, 0, sizeof(s_direction_pressed_here));
+  stop_app_timer(&s_rail_timer);
+  s_rail_held_mask = 0;
+  s_rail_release_ms[0] = s_rail_release_ms[1] = s_rail_release_ms[2] = 0;
+}
+
+static void enter_screen_direction(ScreenId screen, int8_t direction) {
+  ScreenId old_screen = s_screen;
+  TileId old_tile = s_tile;
+  stop_app_timer(&s_dwell_timer);
+  ++s_dwell_generation;
+  stop_app_timer(&s_refresh_timer);
+  stop_app_timer(&s_feedback_timer);
+  s_feedback = FEEDBACK_NONE;
+  s_feedback_y = 0;
+  s_last_timer_sec = -1;
+  s_last_pomo_sec = -1;
+  s_last_interval_sec = -1;
+  s_last_wc_min = -1;
+  if (old_screen != screen) {
+    flush_dirty_persist();
+    clear_pressed_buttons();
+    if (screen != SCREEN_PREVIEW) stop_entry_anim();
+  }
+  if ((s_screen == SCREEN_TIMER_DONE && screen != SCREEN_TIMER_DONE) ||
+      (s_screen == SCREEN_POMODORO && screen != SCREEN_POMODORO) ||
+      (s_screen == SCREEN_INTERVAL && screen != SCREEN_INTERVAL)) {
+    stop_timer_alert();
+  }
+  if (s_screen == SCREEN_FLASHLIGHT && screen != SCREEN_FLASHLIGHT) {
+    flashlight_release(); s_flashlight_on = false;
+  }
+  if (s_screen == SCREEN_COMPASS && screen != SCREEN_COMPASS) {
+    compass_disable();
+  }
+  if (s_screen == SCREEN_DICE && screen != SCREEN_DICE) {
+    dice_accel_disable();
+  }
+  if (s_screen == SCREEN_METRONOME && screen != SCREEN_METRONOME) {
+    metronome_stop();
+  }
+  s_screen = screen;
+  if (screen == SCREEN_FLASHLIGHT) {
+    if (s_flashlight_on) flashlight_apply();
+  }
+  if (screen == SCREEN_COMPASS) {
+    compass_enable();
+  }
+  if (screen == SCREEN_DICE) {
+    dice_accel_enable();
+  }
+  touch_sync();
+  if (screen == SCREEN_PREVIEW) start_preview_dwell();
+  if (s_canvas && old_screen != screen) start_motion(old_screen, old_tile, direction);
+  else if (s_canvas) {
+    ScreenLayerData *data = screen_layer_data(s_canvas);
+    data->screen = s_screen;
+    data->tile = s_tile;
+    data->flashlight_on = s_flashlight_on;
+    data->lantern_color = s_lantern_color;
+    layer_mark_dirty(s_canvas);
+  }
+  schedule_refresh();
+}
+
+static void enter_screen(ScreenId screen) {
+  enter_screen_direction(screen, 1);
+}
+
+static void preview_navigate(ButtonId pressed) {
+  s_dwell_suppressed = false;
+  stop_app_timer(&s_dwell_timer);
+  ++s_dwell_generation;
+  int direction = pressed == s_forward_button ? 1 : -1;
+  TileId old_tile = s_tile;
+  s_tile = adjacent_enabled_tile(s_tile, direction);
+  if (s_tile == old_tile) {
+    cancel_motion();
+    start_preview_dwell();
+    return;
+  }
+  // Dwell starts automatically once complete_motion() finishes MOTION_POGO.
+  if (s_canvas) start_motion(SCREEN_PREVIEW, old_tile, pressed == BUTTON_ID_DOWN ? 1 : -1);
+  schedule_refresh();
+}
+
+static void start_selected_timer(void) {
+  if (s_menu_row < 3) {
+    timer_model_start(&s_timer, (int32_t)s_settings.quick_minutes[s_menu_row] * 60);
+    enter_screen(SCREEN_TIMER_LIVE);
+  } else {
+    enter_custom_editor();
+  }
+}
+
+static void reset_stopwatch(void) {
+  stopwatch_model_reset(&s_stopwatch);
+  stopwatch_model_save(&s_stopwatch);
+  s_stopwatch_best_count = 0;
+  s_stopwatch_best_lap = 0;
+  s_lap_scroll = 0;
+}
+
+static uint8_t dice_preview_step(uint8_t prev, uint8_t max_val, uint8_t min_val, uint32_t salt) {
+  uint8_t span = (uint8_t)(max_val - min_val + 1);
+  if (span <= 1) return min_val;
+  uint8_t next = (uint8_t)(min_val + (prev - min_val + 1 + (salt % (span - 1))) % span);
+  return next;
+}
+
+static void feedback_tick(void *context) {
+  s_feedback_timer = NULL;
+  int64_t elapsed = stopwatch_now_ms() - s_feedback_started;
+  if (elapsed < s_feedback_elapsed || elapsed >= s_feedback_duration) {
+    bool was_dice = s_feedback == FEEDBACK_DICE;
+    s_feedback_y = 0;
+    s_feedback = FEEDBACK_NONE;
+    if (was_dice) {
+      vibes_short_pulse();
+      if (s_dice.mode == DICE_D20 && (s_dice.value1 == 20 || s_dice.value1 == 1)) {
+        speaker_play_dice_fanfare(s_dice.value1 == 20);
+      }
+    }
+  } else {
+    s_feedback_elapsed = elapsed;
+    s_feedback_y = flip_feedback_y(s_feedback_elapsed, s_feedback_duration, s_feedback_direction);
+    if (s_feedback == FEEDBACK_DICE) {
+      uint32_t salt = (uint32_t)elapsed;
+      if (s_dice.mode == DICE_COIN) s_dice_anim_v1 = (uint8_t)(!s_dice_anim_v1);
+      else if (s_dice.mode == DICE_D4) s_dice_anim_v1 = dice_preview_step(s_dice_anim_v1, 4, 1, salt);
+      else if (s_dice.mode == DICE_D10) s_dice_anim_v1 = dice_preview_step(s_dice_anim_v1, 10, 1, salt);
+      else if (s_dice.mode == DICE_D20) s_dice_anim_v1 = dice_preview_step(s_dice_anim_v1, 20, 1, salt);
+      else {
+        s_dice_anim_v1 = dice_preview_step(s_dice_anim_v1, 6, 1, salt);
+        s_dice_anim_v2 = dice_preview_step(s_dice_anim_v2, 6, 1, salt + 3);
+      }
+    }
+    uint32_t remaining = s_feedback_duration - elapsed;
+    s_feedback_timer = app_timer_register(remaining < MOTION_FRAME_MS ? remaining : MOTION_FRAME_MS,
+                                         feedback_tick, NULL);
+  }
+  if (s_canvas) layer_mark_dirty(s_canvas);
+}
+static void feedback_start(Feedback feedback, uint16_t duration, int8_t direction) {
+  stop_app_timer(&s_feedback_timer);
+  s_feedback = feedback;
+  s_feedback_direction = direction;
+  s_feedback_duration = duration;
+  s_feedback_elapsed = 0;
+  s_feedback_started = stopwatch_now_ms();
+  feedback_tick(NULL);
+}
+static void switch_custom_field(ScreenId screen) {
+  cancel_motion();
+  clear_pressed_buttons();
+  s_screen = screen;
+  screen_layer_data(s_canvas)->screen = screen;
+  feedback_start(FEEDBACK_FIELD_SWITCH, 140, screen == SCREEN_TIMER_CUSTOM_SEC ? 1 : -1);
+}
+static void enter_custom_editor(void) {
+  enter_screen(SCREEN_TIMER_CUSTOM_MIN);
+}
+
+static void move_timer_selection(int8_t direction) {
+  s_menu_row = (s_menu_row + direction + 4) % 4;
+  if (s_menu_row == 3) enter_custom_editor();
+  else feedback_start(FEEDBACK_MENU, 150, direction);
+}
+
+static void clear_timer(void) {
+  timer_model_reset(&s_timer);
+  timer_model_save(&s_timer);
+  s_timer_return = SCREEN_TIMER_MENU;
+  s_timer_return_tile = TILE_TIMER;
+}
+
+static void dismiss_timer(void) {
+  bool restore_prev = s_timer_return != SCREEN_TIMER_MENU &&
+                      s_timer_return != SCREEN_PREVIEW &&
+                      tile_enabled(s_timer_return_tile);
+  ScreenId destination = restore_prev ? s_timer_return : SCREEN_TIMER_MENU;
+  TileId dest_tile = restore_prev ? s_timer_return_tile : TILE_TIMER;
+  clear_timer();
+  s_tile = dest_tile;
+  enter_screen_direction(destination, -1);
+}
+static void lantern_change(bool toggle, int8_t direction) {
+  cancel_motion();
+  stop_app_timer(&s_feedback_timer);
+  s_feedback = FEEDBACK_NONE; s_feedback_y = 0;
+  s_lantern_old_color = s_lantern_color;
+  if (toggle) s_flashlight_on = !s_flashlight_on;
+  else {
+    s_lantern_color = (s_lantern_color + direction + 3) % 3;
+    s_persist_dirty |= DIRTY_LANTERN;
+  }
+  if (s_flashlight_on) flashlight_apply(); else flashlight_release();
+  if (toggle) start_motion(SCREEN_FLASHLIGHT, TILE_FLASHLIGHT, 1);
+  else {
+    screen_layer_data(s_canvas)->lantern_color = s_lantern_color;
+    feedback_start(FEEDBACK_LANTERN, 165, direction);
+  }
+}
+
+static bool accept_direction_click(ClickRecognizerRef recognizer) {
+  ButtonId button = click_recognizer_get_button_id(recognizer);
+  if (!click_recognizer_is_repeating(recognizer)) {
+    s_direction_pressed_here[button] = true;
+    return true;
+  }
+  // A hold may scroll within a list or field, but never carry into the next screen.
+  return s_direction_pressed_here[button] &&
+         (s_screen == SCREEN_PREVIEW || s_screen == SCREEN_TIMER_MENU ||
+          s_screen == SCREEN_TIMER_CUSTOM_MIN || s_screen == SCREEN_TIMER_CUSTOM_SEC ||
+          s_screen == SCREEN_STOPWATCH_REVIEW || s_screen == SCREEN_TALLY ||
+          s_screen == SCREEN_METRONOME || s_screen == SCREEN_TIP ||
+          (s_screen == SCREEN_WORLD_CLOCK && s_wc.scrubbing));
+}
+
+static void metronome_beat_tick(void *context);
+
+static void metronome_reschedule_if_running(void) {
+  if (!s_metro.running) return;
+  stop_app_timer(&s_metro_timer);
+  s_metro_timer = app_timer_register(metronome_model_interval_ms(s_metro.bpm),
+                                     metronome_beat_tick, NULL);
+}
+
+static void up_click(ClickRecognizerRef recognizer, void *context) {
+  if (s_exiting || !accept_direction_click(recognizer)) return;
+  if (s_screen == SCREEN_PREVIEW) preview_navigate(BUTTON_ID_UP);
+  else if (s_screen == SCREEN_TIMER_MENU) {
+    move_timer_selection(-1);
+  } else if (s_screen == SCREEN_TIMER_CUSTOM_MIN) {
+    s_custom_minutes = (s_custom_minutes + 1) % 100;
+    s_error_until_ms = 0;
+    feedback_start(FEEDBACK_FIELD, 120, -1);
+  } else if (s_screen == SCREEN_TIMER_CUSTOM_SEC) {
+    s_custom_seconds = (s_custom_seconds + 1) % 60;
+    s_error_until_ms = 0;
+    feedback_start(FEEDBACK_FIELD, 120, -1);
+  } else if (s_screen == SCREEN_FLASHLIGHT) {
+    lantern_change(false, -1);
+  } else if (s_screen == SCREEN_TALLY) {
+    if (s_tally.counts[s_tally.active] < TALLY_MAX_VALUE) {
+      s_tally.counts[s_tally.active]++;
+      s_persist_dirty |= DIRTY_TALLY;
+      feedback_start(FEEDBACK_FIELD, 120, -1);
+    }
+  } else if (s_screen == SCREEN_POMODORO) {
+    if (pomo_running() || s_pomo.state == POMO_WORK_PAUSED || s_pomo.state == POMO_BREAK_PAUSED) {
+      stop_timer_alert();
+      pomodoro_model_advance(&s_pomo, s_settings.pomo_work_min, s_settings.pomo_break_min,
+                             s_settings.pomo_long_break_min, s_settings.pomo_rounds);
+      layer_mark_dirty(s_canvas);
+      schedule_refresh();
+    }
+  } else if (s_screen == SCREEN_DICE) {
+    dice_model_cycle_mode(&s_dice, -1);
+    dice_roll_start(-1);
+  } else if (s_screen == SCREEN_PHONE) {
+    if (!s_bt_connected) {
+      snprintf(s_phone_status, sizeof(s_phone_status), "NO BT LINK");
+    } else {
+      snprintf(s_phone_status, sizeof(s_phone_status),
+               send_watch_request(MESSAGE_KEY_PhoneAction, 2) ? "REFRESHING" : "BUSY");
+    }
+    if (s_canvas) layer_mark_dirty(s_canvas);
+  } else if (s_screen == SCREEN_METRONOME) {
+    int16_t step = click_recognizer_is_repeating(recognizer) ? 5 : 1;
+    int32_t next = (int32_t)s_metro.bpm + step;
+    if (next > METRONOME_MAX_BPM) next = METRONOME_MAX_BPM;
+    if (next != s_metro.bpm) {
+      s_metro.bpm = (uint8_t)next;
+      s_persist_dirty |= DIRTY_METRO;
+      metronome_reschedule_if_running();
+      feedback_start(FEEDBACK_FIELD, 120, -1);
+    }
+  } else if (s_screen == SCREEN_INTERVAL) {
+    if (interval_model_is_running(&s_interval) || interval_model_is_paused(&s_interval)) {
+      stop_timer_alert();
+      IntervalEvent evt = interval_model_skip(&s_interval);
+      interval_event_foreground(evt);
+    }
+  } else if (s_screen == SCREEN_TIP) {
+    if (tip_model_adjust(&s_tip, 1, click_recognizer_is_repeating(recognizer))) {
+      s_persist_dirty |= DIRTY_TIP;
+      feedback_start(FEEDBACK_FIELD, 110, -1);
+    }
+  } else if (s_screen == SCREEN_WORLD_CLOCK) {
+    if (s_wc.scrubbing) {
+      if (world_clock_model_adjust_scrub(&s_wc, 1) && s_canvas) layer_mark_dirty(s_canvas);
+    } else {
+      world_clock_model_cycle_city(&s_wc, -1);
+      s_persist_dirty |= DIRTY_WC;
+      if (s_canvas) layer_mark_dirty(s_canvas);
+    }
+
+  } else if (s_screen == SCREEN_STOPWATCH_REVIEW) {
+    if (s_stopwatch.lap_count) s_lap_scroll = (s_lap_scroll + s_stopwatch.lap_count - 1) % s_stopwatch.lap_count;
+    feedback_start(FEEDBACK_REVIEW, 165, -1);
+  } else if (stopwatch_screen()) {
+    if (s_stopwatch.running) {
+      stopwatch_model_lap(&s_stopwatch, stopwatch_now_ms());
+      s_stopwatch_best_count = 0;
+      feedback_start(FEEDBACK_LAP, 180, 1);
+    } else if (s_stopwatch.lap_count) {
+      s_review_return = s_screen;
+      s_lap_scroll = s_stopwatch.lap_count - 1;
+      enter_screen(SCREEN_STOPWATCH_REVIEW);
+    }
+  }
+}
+
+static void down_click(ClickRecognizerRef recognizer, void *context) {
+  if (s_exiting || !accept_direction_click(recognizer)) return;
+  if (s_screen == SCREEN_PREVIEW) preview_navigate(BUTTON_ID_DOWN);
+  else if (s_screen == SCREEN_TIMER_MENU) {
+    move_timer_selection(1);
+  } else if (s_screen == SCREEN_TIMER_CUSTOM_MIN) {
+    s_custom_minutes = (s_custom_minutes + 99) % 100;
+    s_error_until_ms = 0;
+    feedback_start(FEEDBACK_FIELD, 120, 1);
+  } else if (s_screen == SCREEN_TIMER_CUSTOM_SEC) {
+    s_custom_seconds = (s_custom_seconds + 59) % 60;
+    s_error_until_ms = 0;
+    feedback_start(FEEDBACK_FIELD, 120, 1);
+  } else if (s_screen == SCREEN_TIMER_LIVE && s_timer.state == TIMER_PAUSED) {
+    clear_timer();
+    enter_screen_direction(SCREEN_TIMER_MENU, -1);
+  } else if (s_screen == SCREEN_TIMER_DONE) {
+    dismiss_timer();
+  } else if (s_screen == SCREEN_FLASHLIGHT) {
+    lantern_change(false, 1);
+  } else if (s_screen == SCREEN_TALLY) {
+    if (s_tally.counts[s_tally.active] > 0) {
+      s_tally.counts[s_tally.active]--;
+      s_persist_dirty |= DIRTY_TALLY;
+      feedback_start(FEEDBACK_FIELD, 120, 1);
+    }
+  } else if (s_screen == SCREEN_POMODORO) {
+    if (s_pomo.state == POMO_WORK_PAUSED || s_pomo.state == POMO_BREAK_PAUSED ||
+        s_pomo.state == POMO_WORK_DONE || s_pomo.state == POMO_BREAK_DONE) {
+      stop_timer_alert();
+      pomodoro_model_reset(&s_pomo, s_settings.pomo_work_min, s_settings.pomo_rounds);
+      pomodoro_model_save(&s_pomo);
+      layer_mark_dirty(s_canvas);
+      schedule_refresh();
+    }
+  } else if (s_screen == SCREEN_DICE) {
+    dice_model_cycle_mode(&s_dice, 1);
+    dice_roll_start(1);
+  } else if (s_screen == SCREEN_METRONOME) {
+    int16_t step = click_recognizer_is_repeating(recognizer) ? -5 : -1;
+    int32_t next = (int32_t)s_metro.bpm + step;
+    if (next < METRONOME_MIN_BPM) next = METRONOME_MIN_BPM;
+    if (next != s_metro.bpm) {
+      s_metro.bpm = (uint8_t)next;
+      s_persist_dirty |= DIRTY_METRO;
+      metronome_reschedule_if_running();
+      feedback_start(FEEDBACK_FIELD, 120, 1);
+    }
+  } else if (s_screen == SCREEN_INTERVAL) {
+    if (interval_model_is_paused(&s_interval) || s_interval.state == INTERVAL_COMPLETE) {
+      stop_timer_alert();
+      interval_model_reset(&s_interval, s_settings.interval_work_sec,
+                           s_settings.interval_rest_sec, s_settings.interval_rounds);
+      interval_model_save(&s_interval);
+      if (s_canvas) layer_mark_dirty(s_canvas);
+      schedule_refresh();
+    }
+  } else if (s_screen == SCREEN_TIP) {
+    if (tip_model_adjust(&s_tip, -1, click_recognizer_is_repeating(recognizer))) {
+      s_persist_dirty |= DIRTY_TIP;
+      feedback_start(FEEDBACK_FIELD, 110, 1);
+    }
+  } else if (s_screen == SCREEN_WORLD_CLOCK) {
+    if (s_wc.scrubbing) {
+      if (world_clock_model_adjust_scrub(&s_wc, -1) && s_canvas) layer_mark_dirty(s_canvas);
+    } else {
+      world_clock_model_cycle_city(&s_wc, 1);
+      s_persist_dirty |= DIRTY_WC;
+      if (s_canvas) layer_mark_dirty(s_canvas);
+    }
+
+  } else if (s_screen == SCREEN_STOPWATCH_REVIEW) {
+    if (s_stopwatch.lap_count) s_lap_scroll = (s_lap_scroll + 1) % s_stopwatch.lap_count;
+    feedback_start(FEEDBACK_REVIEW, 165, 1);
+  } else if (stopwatch_screen()) {
+    if (s_stopwatch.running) stopwatch_model_toggle(&s_stopwatch, stopwatch_now_ms());
+    if (s_screen == SCREEN_STOPWATCH_SUMMARY) {
+      reset_stopwatch();
+      enter_screen(SCREEN_STOPWATCH);
+    } else if (s_stopwatch.accumulated_ms > 0 || s_stopwatch.lap_count) {
+      enter_screen(SCREEN_STOPWATCH_SUMMARY);
+    }
+    schedule_refresh();
+  }
+}
+
+static void select_click(ClickRecognizerRef recognizer, void *context) {
+  if (s_exiting) return;
+  if (s_screen == SCREEN_PREVIEW) {
+    stop_app_timer(&s_dwell_timer);
+    ++s_dwell_generation;
+    cancel_motion();
+    activate_tile();
+  } else if (s_screen == SCREEN_TIMER_MENU) start_selected_timer();
+  else if (s_screen == SCREEN_TIMER_CUSTOM_MIN) switch_custom_field(SCREEN_TIMER_CUSTOM_SEC);
+  else if (s_screen == SCREEN_TIMER_CUSTOM_SEC) {
+    int32_t total = s_custom_minutes * 60 + s_custom_seconds;
+    if (!total) { show_error("EMPTY"); }
+    else { timer_model_start(&s_timer, total); enter_screen(SCREEN_TIMER_LIVE); }
+  } else if (s_screen == SCREEN_TIMER_LIVE) {
+    if (s_timer.state == TIMER_RUNNING) timer_model_pause(&s_timer);
+    else if (s_timer.state == TIMER_PAUSED) timer_model_resume(&s_timer);
+    if (s_timer.state == TIMER_EXPIRED) timer_expired_foreground();
+    else layer_mark_dirty(s_canvas);
+    schedule_refresh();
+  } else if (s_screen == SCREEN_TIMER_DONE) {
+    dismiss_timer();
+  } else if (s_screen == SCREEN_FLASHLIGHT) lantern_change(true, 0);
+  else if (s_screen == SCREEN_TALLY) {
+    tally_model_next_slot(&s_tally);
+    feedback_start(FEEDBACK_FIELD_SWITCH, 140, 1);
+  } else if (s_screen == SCREEN_POMODORO) {
+    if (s_pomo.state == POMO_IDLE) {
+      pomodoro_model_start_work(&s_pomo, s_settings.pomo_work_min, s_settings.pomo_rounds);
+    } else if (pomo_running()) {
+      pomodoro_model_pause(&s_pomo);
+    } else if (s_pomo.state == POMO_WORK_PAUSED || s_pomo.state == POMO_BREAK_PAUSED) {
+      pomodoro_model_resume(&s_pomo);
+    } else {
+      stop_timer_alert();
+      pomodoro_model_advance(&s_pomo, s_settings.pomo_work_min, s_settings.pomo_break_min,
+                             s_settings.pomo_long_break_min, s_settings.pomo_rounds);
+    }
+    if (s_pomo.state == POMO_WORK_DONE || s_pomo.state == POMO_BREAK_DONE) pomo_expired_foreground();
+    else layer_mark_dirty(s_canvas);
+    schedule_refresh();
+  } else if (s_screen == SCREEN_DICE) {
+    dice_roll_start(1);
+  } else if (s_screen == SCREEN_COMPASS) {
+    if (s_compass_data.compass_status != CompassStatusUnavailable &&
+        s_compass_data.compass_status != CompassStatusDataInvalid) {
+      s_compass_locked = !s_compass_locked;
+      if (s_compass_locked) {
+        int32_t rem = s_compass_data.magnetic_heading % TRIG_MAX_ANGLE;
+        if (rem < 0) rem += TRIG_MAX_ANGLE;
+        s_compass_lock_cw_trig = (TRIG_MAX_ANGLE - rem) % TRIG_MAX_ANGLE;
+      }
+      vibes_short_pulse();
+      layer_mark_dirty(s_canvas);
+    }
+  } else if (s_screen == SCREEN_PHONE) {
+    if (s_phone_can_ring) {
+      int32_t cmd = s_phone_ringing ? 0 : 1;
+      if (send_watch_request(MESSAGE_KEY_PhoneAction, cmd)) {
+        s_phone_ringing = (uint8_t)cmd;
+        snprintf(s_phone_status, sizeof(s_phone_status), cmd ? "RINGING!" : "READY");
+        vibes_short_pulse();
+      } else {
+        snprintf(s_phone_status, sizeof(s_phone_status), "BUSY");
+      }
+    } else {
+      snprintf(s_phone_status, sizeof(s_phone_status),
+               send_watch_request(MESSAGE_KEY_PhoneAction, 2) ? "CHECKING" : "BUSY");
+    }
+    if (s_canvas) layer_mark_dirty(s_canvas);
+  } else if (s_screen == SCREEN_METRONOME) {
+    if (s_metro.running) {
+      metronome_stop();
+      if (s_canvas) layer_mark_dirty(s_canvas);
+    } else {
+      metronome_start();
+    }
+  } else if (s_screen == SCREEN_INTERVAL) {
+    if (s_interval.state == INTERVAL_IDLE || s_interval.state == INTERVAL_COMPLETE) {
+      stop_timer_alert();
+      s_interval.work_sec = s_settings.interval_work_sec;
+      s_interval.rest_sec = s_settings.interval_rest_sec;
+      s_interval.total_rounds = s_settings.interval_rounds;
+      interval_model_start(&s_interval);
+      vibes_short_pulse();
+      speaker_play_interval_cue(true);
+    } else if (interval_model_is_running(&s_interval)) {
+      interval_model_pause(&s_interval);
+    } else {
+      interval_model_resume(&s_interval);
+    }
+    if (s_canvas) layer_mark_dirty(s_canvas);
+    schedule_refresh();
+  } else if (s_screen == SCREEN_TIP) {
+    tip_model_next_field(&s_tip);
+    s_persist_dirty |= DIRTY_TIP;
+    feedback_start(FEEDBACK_FIELD_SWITCH, 120, 1);
+  } else if (s_screen == SCREEN_WORLD_CLOCK) {
+    world_clock_model_toggle_scrub(&s_wc);
+    vibes_short_pulse();
+    if (s_canvas) layer_mark_dirty(s_canvas);
+
+  } else if (s_screen == SCREEN_STOPWATCH_REVIEW) enter_screen_direction(s_review_return, -1);
+  else if (stopwatch_screen()) {
+    stopwatch_model_toggle(&s_stopwatch, stopwatch_now_ms());
+    if (s_screen == SCREEN_STOPWATCH_SUMMARY) enter_screen_direction(SCREEN_STOPWATCH, -1);
+    else layer_mark_dirty(s_canvas);
+    schedule_refresh();
+  }
+}
+
+static void select_long_click(ClickRecognizerRef recognizer, void *context) {
+  if (s_exiting) return;
+  if (s_screen == SCREEN_TALLY) {
+    tally_model_reset_active(&s_tally);
+    vibes_short_pulse();
+    feedback_start(FEEDBACK_FIELD, 120, 1);
+  } else if (s_screen == SCREEN_METRONOME) {
+    metronome_model_cycle_mode(&s_metro);
+    vibes_short_pulse();
+    if (s_canvas) layer_mark_dirty(s_canvas);
+  } else if (s_screen == SCREEN_TIP) {
+    tip_model_reset(&s_tip, s_settings.tip_default_pct);
+    tip_model_save(&s_tip);
+    s_persist_dirty &= (uint16_t)~DIRTY_TIP;
+    vibes_short_pulse();
+    if (s_canvas) layer_mark_dirty(s_canvas);
+  } else {
+    select_click(recognizer, context);
+  }
+}
+
+#ifdef PBL_TOUCH
+static void touch_handler(const TouchEvent *event, void *context) {
+  (void)context;
+  if (!event || s_exiting || !s_in_focus || !s_settings.touch_enabled) return;
+  if (event->non_navigational) return;
+  if (event->type == TouchEvent_Touchdown) {
+    s_touch_active = true;
+    s_touch_x0 = event->x;
+    s_touch_y0 = event->y;
+  } else if (event->type == TouchEvent_Liftoff && s_touch_active) {
+    s_touch_active = false;
+    int16_t dx = event->x - s_touch_x0;
+    int16_t dy = event->y - s_touch_y0;
+    int16_t adx = dx < 0 ? -dx : dx;
+    int16_t ady = dy < 0 ? -dy : dy;
+    if (s_screen == SCREEN_PREVIEW) {
+      if (ady >= 30 && ady > adx) {
+        preview_navigate(dy < 0 ? BUTTON_ID_DOWN : BUTTON_ID_UP);
+      } else if (adx < 24 && ady < 24) {
+        stop_app_timer(&s_dwell_timer);
+        ++s_dwell_generation;
+        cancel_motion();
+        activate_tile();
+      }
+    } else if (s_screen == SCREEN_FLASHLIGHT) {
+      if (ady >= 30 && ady > adx) {
+        lantern_change(false, dy < 0 ? 1 : -1);
+      } else if (adx < 24 && ady < 24) {
+        lantern_change(true, 0);
+      }
+    } else if (s_screen == SCREEN_TALLY) {
+      if (adx < 24 && ady < 24 && event->x < 166) {
+        if (event->y < 114) {
+          if (tally_model_increment(&s_tally)) feedback_start(FEEDBACK_FIELD, 120, -1);
+        } else {
+          if (tally_model_decrement(&s_tally)) feedback_start(FEEDBACK_FIELD, 120, 1);
+        }
+      }
+    }
+  }
+}
+#endif
+
+static void touch_sync(void) {
+#ifdef PBL_TOUCH
+  bool want = s_settings.touch_enabled && s_in_focus && !s_exiting &&
+              touch_service_is_enabled() &&
+              (s_screen == SCREEN_PREVIEW || s_screen == SCREEN_TALLY ||
+               s_screen == SCREEN_FLASHLIGHT);
+  if (want && !s_touch_subscribed) {
+    touch_service_subscribe(touch_handler, NULL);
+    s_touch_subscribed = true;
+    s_touch_active = false;
+  } else if (!want && s_touch_subscribed) {
+    touch_service_unsubscribe();
+    s_touch_subscribed = false;
+    s_touch_active = false;
+  }
+#endif
+}
+
+static void return_to_carousel(void) {
+  if (s_screen == SCREEN_PHONE && s_phone_ringing) {
+    s_phone_ringing = 0;
+    send_watch_request(MESSAGE_KEY_PhoneAction, 0);
+  }
+  s_dwell_suppressed = true;
+  enter_screen_direction(SCREEN_PREVIEW, -1);
+}
+
+static bool has_back_internal_step(void) {
+  return s_screen == SCREEN_TIMER_CUSTOM_SEC ||
+         s_screen == SCREEN_TIMER_CUSTOM_MIN ||
+         s_screen == SCREEN_TIMER_DONE ||
+         s_screen == SCREEN_STOPWATCH_REVIEW ||
+         s_screen == SCREEN_STOPWATCH_SUMMARY ||
+         (s_screen == SCREEN_FLASHLIGHT && s_flashlight_on) ||
+         (s_screen == SCREEN_COMPASS && s_compass_locked) ||
+         (s_screen == SCREEN_PHONE && s_phone_ringing) ||
+         (s_screen == SCREEN_METRONOME && s_metro.running) ||
+         (s_screen == SCREEN_POMODORO &&
+          (s_pomo.state == POMO_WORK_DONE || s_pomo.state == POMO_BREAK_DONE)) ||
+         (s_screen == SCREEN_INTERVAL && s_interval.state == INTERVAL_COMPLETE) ||
+         (s_screen == SCREEN_WORLD_CLOCK && s_wc.scrubbing);
+}
+
+static void back_click(ClickRecognizerRef recognizer, void *context) {
+  if (s_exiting) return;
+  if (s_screen == SCREEN_PREVIEW) {
+    cancel_motion();
+    exit_to_watchface();
+    return;
+  }
+  FlipBackAction action = flip_resolve_back_action(s_settings.back_mode, false,
+                                                   has_back_internal_step());
+  if (action == FLIP_BACK_ACT_EXIT) {
+    if (s_screen == SCREEN_TIMER_DONE) clear_timer();
+    if (s_screen == SCREEN_PHONE && s_phone_ringing) {
+      s_phone_ringing = 0;
+      send_watch_request(MESSAGE_KEY_PhoneAction, 0);
+    }
+    exit_to_watchface();
+    return;
+  }
+  if (action == FLIP_BACK_ACT_CAROUSEL) {
+    if (s_screen == SCREEN_TIMER_DONE) clear_timer();
+    return_to_carousel();
+    return;
+  }
+  // Progressive backward steps within the active tool.
+  if (s_screen == SCREEN_TIMER_CUSTOM_SEC) {
+    switch_custom_field(SCREEN_TIMER_CUSTOM_MIN);
+  } else if (s_screen == SCREEN_TIMER_CUSTOM_MIN) {
+    enter_screen_direction(SCREEN_TIMER_MENU, -1);
+  } else if (s_screen == SCREEN_TIMER_DONE) {
+    dismiss_timer();
+  } else if (s_screen == SCREEN_STOPWATCH_REVIEW) {
+    enter_screen_direction(s_review_return, -1);
+  } else if (s_screen == SCREEN_STOPWATCH_SUMMARY) {
+    enter_screen_direction(SCREEN_STOPWATCH, -1);
+  } else if (s_screen == SCREEN_FLASHLIGHT && s_flashlight_on) {
+    lantern_change(true, 0);
+  } else if (s_screen == SCREEN_COMPASS && s_compass_locked) {
+    s_compass_locked = false;
+    vibes_short_pulse();
+    if (s_canvas) layer_mark_dirty(s_canvas);
+  } else if (s_screen == SCREEN_PHONE && s_phone_ringing) {
+    s_phone_ringing = 0;
+    snprintf(s_phone_status, sizeof(s_phone_status), "READY");
+    send_watch_request(MESSAGE_KEY_PhoneAction, 0);
+    if (s_canvas) layer_mark_dirty(s_canvas);
+  } else if (s_screen == SCREEN_METRONOME && s_metro.running) {
+    metronome_stop();
+    if (s_canvas) layer_mark_dirty(s_canvas);
+  } else if (s_screen == SCREEN_POMODORO &&
+             (s_pomo.state == POMO_WORK_DONE || s_pomo.state == POMO_BREAK_DONE)) {
+    stop_timer_alert();
+    pomodoro_model_advance(&s_pomo, s_settings.pomo_work_min, s_settings.pomo_break_min,
+                           s_settings.pomo_long_break_min, s_settings.pomo_rounds);
+    if (s_canvas) layer_mark_dirty(s_canvas);
+    schedule_refresh();
+  } else if (s_screen == SCREEN_INTERVAL && s_interval.state == INTERVAL_COMPLETE) {
+    stop_timer_alert();
+    interval_model_reset(&s_interval, s_settings.interval_work_sec,
+                         s_settings.interval_rest_sec, s_settings.interval_rounds);
+    interval_model_save(&s_interval);
+    if (s_canvas) layer_mark_dirty(s_canvas);
+  } else if (s_screen == SCREEN_WORLD_CLOCK && s_wc.scrubbing) {
+    world_clock_model_toggle_scrub(&s_wc);
+    if (s_canvas) layer_mark_dirty(s_canvas);
+  } else {
+    return_to_carousel();
+  }
+}
+
+static bool screen_has_rail(void) {
+  if (s_screen == SCREEN_PREVIEW || s_screen == SCREEN_TIMER_MENU ||
+      s_screen == SCREEN_TIMER_CUSTOM_MIN || s_screen == SCREEN_TIMER_CUSTOM_SEC ||
+      s_screen == SCREEN_TIMER_DONE) {
+    return false;
+  }
+  if (s_screen == SCREEN_FLASHLIGHT && s_flashlight_on) return false;
+  return true;
+}
+
+static void rail_anim_tick(void *context) {
+  s_rail_timer = NULL;
+  if (!screen_has_rail() || s_exiting) return;
+  int64_t now = stopwatch_now_ms();
+  bool more = false;
+  for (uint8_t i = 0; i < 3; ++i) {
+    if (s_rail_release_ms[i] > 0 && now >= s_rail_release_ms[i] &&
+        (now - s_rail_release_ms[i]) < FLIP_RAIL_RELEASE_MS) {
+      more = true;
+    } else if (s_rail_release_ms[i] > 0) {
+      s_rail_release_ms[i] = 0;
+    }
+  }
+  if (s_canvas) layer_mark_dirty(s_canvas);
+  if (more) s_rail_timer = app_timer_register(MOTION_FRAME_MS, rail_anim_tick, NULL);
+}
+
+static void utility_button_down(ClickRecognizerRef recognizer, void *context) {
+  if (!screen_has_rail() || s_exiting) return;
+  ButtonId id = click_recognizer_get_button_id(recognizer);
+  if (id < BUTTON_ID_UP || id > BUTTON_ID_DOWN) return;
+  uint8_t idx = (uint8_t)(id - BUTTON_ID_UP);
+  s_rail_held_mask |= (uint8_t)(1u << idx);
+  s_rail_release_ms[idx] = 0;
+  if (s_canvas) layer_mark_dirty(s_canvas);
+}
+
+static void utility_button_up(ClickRecognizerRef recognizer, void *context) {
+  ButtonId id = click_recognizer_get_button_id(recognizer);
+  if (id < BUTTON_ID_UP || id > BUTTON_ID_DOWN) return;
+  uint8_t idx = (uint8_t)(id - BUTTON_ID_UP);
+  if (!(s_rail_held_mask & (uint8_t)(1u << idx))) return;
+  s_rail_held_mask &= (uint8_t)~(1u << idx);
+  flush_dirty_persist();
+  if (!screen_has_rail() || s_exiting) return;
+  s_rail_release_ms[idx] = stopwatch_now_ms();
+  if (!s_rail_timer) s_rail_timer = app_timer_register(MOTION_FRAME_MS, rail_anim_tick, NULL);
+  if (s_canvas) layer_mark_dirty(s_canvas);
+}
+
+static void click_config_provider(void *context) {
+  window_single_click_subscribe(BUTTON_ID_BACK, back_click);
+  window_single_repeating_click_subscribe(BUTTON_ID_UP, 90, up_click);
+  window_single_click_subscribe(BUTTON_ID_SELECT, select_click);
+  window_long_click_subscribe(BUTTON_ID_SELECT, 600, select_long_click, NULL);
+  window_single_repeating_click_subscribe(BUTTON_ID_DOWN, 90, down_click);
+  window_raw_click_subscribe(BUTTON_ID_UP, utility_button_down, utility_button_up, NULL);
+  window_raw_click_subscribe(BUTTON_ID_SELECT, utility_button_down, utility_button_up, NULL);
+  window_raw_click_subscribe(BUTTON_ID_DOWN, utility_button_down, utility_button_up, NULL);
+}
+
+static void wakeup_handler(WakeupId wakeup_id, int32_t cookie) {
+  if (timer_model_handle_wakeup(&s_timer, wakeup_id, cookie)) {
+    APP_LOG(APP_LOG_LEVEL_INFO, "Timer wakeup fired in foreground id=%ld", (long)wakeup_id);
+    timer_expired_foreground();
+    return;
+  }
+  if (pomodoro_model_handle_wakeup(&s_pomo, wakeup_id, cookie)) {
+    APP_LOG(APP_LOG_LEVEL_INFO, "Pomodoro wakeup fired in foreground id=%ld", (long)wakeup_id);
+    pomo_expired_foreground();
+    return;
+  }
+  IntervalEvent iv_evt = INTERVAL_EVT_NONE;
+  if (interval_model_handle_wakeup(&s_interval, wakeup_id, cookie, &iv_evt)) {
+    APP_LOG(APP_LOG_LEVEL_INFO, "Interval wakeup fired in foreground id=%ld evt=%d", (long)wakeup_id, (int)iv_evt);
+    interval_event_foreground(iv_evt);
+  }
+}
+
+static void app_focus_handler(bool in_focus) {
+  if (!in_focus) {
+    s_in_focus = false;
+    clear_pressed_buttons();
+    cancel_motion();
+    stop_active_services();
+    touch_sync();
+    if (!s_exit_persisted) persist_all();
+  } else if (s_screen == SCREEN_PREVIEW && !s_dwell_suppressed) {
+    start_preview_dwell();
+  }
+}
+
+static void app_did_focus(bool in_focus) {
+  if (in_focus) {
+    s_in_focus = true;
+    s_exit_persisted = false;
+    time_t now = time(NULL);
+    TimerRunState timer_before = (TimerRunState)s_timer.state;
+    timer_model_reconcile(&s_timer, now);
+    if (timer_before == TIMER_RUNNING && s_timer.state == TIMER_EXPIRED) {
+      timer_expired_foreground();
+      return;
+    }
+    bool pomo_was_running = pomo_running();
+    pomodoro_model_reconcile(&s_pomo, now);
+    if (pomo_was_running && (s_pomo.state == POMO_WORK_DONE || s_pomo.state == POMO_BREAK_DONE)) {
+      pomo_expired_foreground();
+      return;
+    }
+    IntervalEvent iv_evt = interval_model_reconcile(&s_interval, now);
+    if (iv_evt != INTERVAL_EVT_NONE) {
+      interval_event_foreground(iv_evt);
+      return;
+    }
+    if (s_screen == SCREEN_FLASHLIGHT && s_flashlight_on) flashlight_apply();
+    if (s_screen == SCREEN_COMPASS) compass_enable();
+    if (s_screen == SCREEN_DICE) dice_accel_enable();
+    touch_sync();
+    if (s_canvas) layer_mark_dirty(s_canvas);
+    schedule_refresh();
+  }
+}
+
+static bool tuple_read_int(const Tuple *t, int32_t *out) {
+  if (!t || !out) return false;
+  if (t->type == TUPLE_CSTRING) {
+    const char *p = t->value->cstring;
+    bool neg = false;
+    if (*p == '-') { neg = true; ++p; }
+    if (*p < '0' || *p > '9') return false;
+    int32_t v = 0;
+    while (*p >= '0' && *p <= '9') {
+      v = v * 10 + (*p - '0');
+      ++p;
+    }
+    *out = neg ? -v : v;
+    return true;
+  }
+  if (t->type == TUPLE_INT) {
+    if (t->length == 1) *out = t->value->int8;
+    else if (t->length == 2) *out = t->value->int16;
+    else *out = t->value->int32;
+    return true;
+  }
+  if (t->type == TUPLE_UINT) {
+    if (t->length == 1) *out = (int32_t)t->value->uint8;
+    else if (t->length == 2) *out = (int32_t)t->value->uint16;
+    else *out = (int32_t)t->value->uint32;
+    return true;
+  }
+  return false;
+}
+
+static void set_tile_enabled(TileId tile, bool enabled) {
+  if (enabled) s_settings.enabled_mask |= (uint16_t)(1u << tile);
+  else s_settings.enabled_mask &= (uint16_t)~(1u << tile);
+}
+
+static void inbox_received_handler(DictionaryIterator *iter, void *context) {
+  if (s_exiting) return;
+  Tuple *tuple;
+  int32_t val = 0;
+
+  // Live plugin payloads can arrive independently of settings saves.
+  bool got_plugin_update = false;
+  if (tuple_read_int(dict_find(iter, MESSAGE_KEY_PhoneBattery), &val)) {
+    s_phone_battery = (val < 0) ? -1 : (val > 100 ? 100 : (int8_t)val);
+    got_plugin_update = true;
+  }
+  if (tuple_read_int(dict_find(iter, MESSAGE_KEY_PhoneCharging), &val)) {
+    s_phone_charging = val ? 1 : 0;
+    got_plugin_update = true;
+  }
+  if (tuple_read_int(dict_find(iter, MESSAGE_KEY_PhoneCanRing), &val)) {
+    s_phone_can_ring = val ? 1 : 0;
+    got_plugin_update = true;
+  }
+  if (tuple_read_int(dict_find(iter, MESSAGE_KEY_PhoneRingState), &val)) {
+    s_phone_ringing = val ? 1 : 0;
+    got_plugin_update = true;
+  }
+  if ((tuple = dict_find(iter, MESSAGE_KEY_PhoneStatus)) && tuple->type == TUPLE_CSTRING) {
+    snprintf(s_phone_status, sizeof(s_phone_status), "%s", tuple->value->cstring);
+    got_plugin_update = true;
+  }
+
+  bool got_settings = false;
+  FlipSettings before = s_settings;
+  const uint32_t order_keys[TILE_COUNT] = {
+      MESSAGE_KEY_TileOrder1, MESSAGE_KEY_TileOrder2, MESSAGE_KEY_TileOrder3,
+      MESSAGE_KEY_TileOrder4, MESSAGE_KEY_TileOrder5, MESSAGE_KEY_TileOrder6,
+      MESSAGE_KEY_TileOrder7, MESSAGE_KEY_TileOrder8, MESSAGE_KEY_TileOrder9,
+      MESSAGE_KEY_TileOrder10, MESSAGE_KEY_TileOrder11, MESSAGE_KEY_TileOrder12,
+  };
+  const uint32_t enable_keys[TILE_COUNT] = {
+      MESSAGE_KEY_TileTimerEnabled, MESSAGE_KEY_TileFlashlightEnabled,
+      MESSAGE_KEY_TileStopwatchEnabled, MESSAGE_KEY_TileTallyEnabled,
+      MESSAGE_KEY_TilePomodoroEnabled, MESSAGE_KEY_TileDiceEnabled,
+      MESSAGE_KEY_TileCompassEnabled, MESSAGE_KEY_TilePhoneEnabled,
+      MESSAGE_KEY_TileMetronomeEnabled, MESSAGE_KEY_TileIntervalEnabled,
+      MESSAGE_KEY_TileTipEnabled, MESSAGE_KEY_TileWorldClockEnabled,
+  };
+  for (uint8_t i = 0; i < TILE_COUNT; ++i) {
+    if (tuple_read_int(dict_find(iter, order_keys[i]), &val)) {
+      s_settings.tile_order[i] = (uint8_t)val;
+      got_settings = true;
+    }
+    if (tuple_read_int(dict_find(iter, enable_keys[i]), &val)) {
+      set_tile_enabled((TileId)i, val != 0);
+      got_settings = true;
+    }
+  }
+  if (tuple_read_int(dict_find(iter, MESSAGE_KEY_LingerTenths), &val)) {
+    if (val < 5) val = 5;
+    if (val > 50) val = 50;
+    s_settings.linger_ms = (uint16_t)(val * 100);
+    got_settings = true;
+  }
+  if (tuple_read_int(dict_find(iter, MESSAGE_KEY_Quick1Minutes), &val)) {
+    s_settings.quick_minutes[0] = (uint8_t)val;
+    got_settings = true;
+  }
+  if (tuple_read_int(dict_find(iter, MESSAGE_KEY_Quick2Minutes), &val)) {
+    s_settings.quick_minutes[1] = (uint8_t)val;
+    got_settings = true;
+  }
+  if (tuple_read_int(dict_find(iter, MESSAGE_KEY_Quick3Minutes), &val)) {
+    s_settings.quick_minutes[2] = (uint8_t)val;
+    got_settings = true;
+  }
+  if (tuple_read_int(dict_find(iter, MESSAGE_KEY_VibrationMode), &val)) {
+    s_settings.vibration = (uint8_t)val;
+    got_settings = true;
+  }
+  if (tuple_read_int(dict_find(iter, MESSAGE_KEY_SplashColor), &val)) {
+    s_settings.splash_color = (uint32_t)val;
+    got_settings = true;
+  }
+  if (tuple_read_int(dict_find(iter, MESSAGE_KEY_PomoWorkMinutes), &val)) {
+    s_settings.pomo_work_min = (uint8_t)val;
+    got_settings = true;
+  }
+  if (tuple_read_int(dict_find(iter, MESSAGE_KEY_PomoBreakMinutes), &val)) {
+    s_settings.pomo_break_min = (uint8_t)val;
+    got_settings = true;
+  }
+  if (tuple_read_int(dict_find(iter, MESSAGE_KEY_PomoLongBreakMinutes), &val)) {
+    s_settings.pomo_long_break_min = (uint8_t)val;
+    got_settings = true;
+  }
+  if (tuple_read_int(dict_find(iter, MESSAGE_KEY_PomoRounds), &val)) {
+    s_settings.pomo_rounds = (uint8_t)val;
+    got_settings = true;
+  }
+  if (tuple_read_int(dict_find(iter, MESSAGE_KEY_SpeakerChime), &val)) {
+    s_settings.speaker_chime = val ? 1 : 0;
+    got_settings = true;
+  }
+  if (tuple_read_int(dict_find(iter, MESSAGE_KEY_SpeakerVolume), &val)) {
+    s_settings.speaker_volume = (uint8_t)val;
+    got_settings = true;
+  }
+  if (tuple_read_int(dict_find(iter, MESSAGE_KEY_TouchEnabled), &val)) {
+    s_settings.touch_enabled = val ? 1 : 0;
+    got_settings = true;
+  }
+  if (tuple_read_int(dict_find(iter, MESSAGE_KEY_MetroBpm), &val)) {
+    s_settings.metro_bpm = (uint8_t)val;
+    got_settings = true;
+  }
+  if (tuple_read_int(dict_find(iter, MESSAGE_KEY_MetroMode), &val)) {
+    s_settings.metro_mode = (uint8_t)val;
+    got_settings = true;
+  }
+  if (tuple_read_int(dict_find(iter, MESSAGE_KEY_BackButtonMode), &val)) {
+    s_settings.back_mode = (uint8_t)val;
+    got_settings = true;
+  }
+  if (tuple_read_int(dict_find(iter, MESSAGE_KEY_IntervalWorkSec), &val)) {
+    s_settings.interval_work_sec = (uint16_t)val;
+    got_settings = true;
+  }
+  if (tuple_read_int(dict_find(iter, MESSAGE_KEY_IntervalRestSec), &val)) {
+    s_settings.interval_rest_sec = (uint16_t)val;
+    got_settings = true;
+  }
+  if (tuple_read_int(dict_find(iter, MESSAGE_KEY_IntervalRounds), &val)) {
+    s_settings.interval_rounds = (uint8_t)val;
+    got_settings = true;
+  }
+  if (tuple_read_int(dict_find(iter, MESSAGE_KEY_TipDefaultPct), &val)) {
+    s_settings.tip_default_pct = (uint8_t)val;
+    got_settings = true;
+  }
+  const uint32_t wc_label_keys[FLIP_WC_CITY_COUNT] = {
+      MESSAGE_KEY_WcLabel1, MESSAGE_KEY_WcLabel2, MESSAGE_KEY_WcLabel3
+  };
+  const uint32_t wc_offset_keys[FLIP_WC_CITY_COUNT] = {
+      MESSAGE_KEY_WcOffset1, MESSAGE_KEY_WcOffset2, MESSAGE_KEY_WcOffset3
+  };
+  for (uint8_t i = 0; i < FLIP_WC_CITY_COUNT; ++i) {
+    if ((tuple = dict_find(iter, wc_label_keys[i])) && tuple->type == TUPLE_CSTRING) {
+      snprintf(s_settings.wc_label[i], FLIP_WC_LABEL_LEN, "%s", tuple->value->cstring);
+      got_settings = true;
+    }
+    if (tuple_read_int(dict_find(iter, wc_offset_keys[i]), &val)) {
+      s_settings.wc_offset_min[i] = (int16_t)val;
+      got_settings = true;
+    }
+  }
+
+  if (got_settings) {
+    flip_settings_sanitize(&s_settings);
+    // Avoid snapping launch motion, rewriting flash, or clobbering on-watch tweaks when unchanged.
+    if (memcmp(&before, &s_settings, sizeof(FlipSettings)) == 0) {
+      if (got_plugin_update && s_canvas) layer_mark_dirty(s_canvas);
+      return;
+    }
+    cancel_motion();
+    flip_settings_save(&s_settings);
+    bool metro_changed = before.metro_bpm != s_settings.metro_bpm ||
+                         before.metro_mode != s_settings.metro_mode;
+    if (!s_metro.running && metro_changed) {
+      s_metro.bpm = s_settings.metro_bpm;
+      s_metro.mode = s_settings.metro_mode;
+      metronome_model_save(&s_metro);
+    }
+    bool pomo_changed = before.pomo_work_min != s_settings.pomo_work_min ||
+                        before.pomo_break_min != s_settings.pomo_break_min ||
+                        before.pomo_long_break_min != s_settings.pomo_long_break_min ||
+                        before.pomo_rounds != s_settings.pomo_rounds;
+    if (s_pomo.state == POMO_IDLE && pomo_changed) {
+      pomodoro_model_reset(&s_pomo, s_settings.pomo_work_min, s_settings.pomo_rounds);
+      pomodoro_model_save(&s_pomo);
+    }
+    bool iv_changed = before.interval_work_sec != s_settings.interval_work_sec ||
+                      before.interval_rest_sec != s_settings.interval_rest_sec ||
+                      before.interval_rounds != s_settings.interval_rounds;
+    if (s_interval.state == INTERVAL_IDLE && iv_changed) {
+      interval_model_reset(&s_interval, s_settings.interval_work_sec,
+                           s_settings.interval_rest_sec, s_settings.interval_rounds);
+      interval_model_save(&s_interval);
+    }
+    if (before.tip_default_pct != s_settings.tip_default_pct) {
+      s_tip.tip_pct = s_settings.tip_default_pct;
+      tip_model_save(&s_tip);
+    }
+    touch_sync();
+    if (!tile_enabled(s_tile)) {
+      s_tile = first_enabled_tile();
+      if (s_screen != SCREEN_PREVIEW) {
+        s_dwell_suppressed = false;
+        enter_screen(SCREEN_PREVIEW);
+        return;
+      }
+    }
+    if (s_canvas) {
+      ScreenLayerData *data = screen_layer_data(s_canvas);
+      data->tile = s_tile;
+      data->flashlight_on = s_flashlight_on;
+      data->lantern_color = s_lantern_color;
+      layer_mark_dirty(s_canvas);
+    }
+    if (s_screen == SCREEN_PREVIEW && !s_dwell_suppressed) start_preview_dwell();
+  } else if (got_plugin_update && s_canvas) {
+    layer_mark_dirty(s_canvas);
+  }
+}
+
+static void window_load(Window *window) {
+  ui_init();
+  s_font_14_bold = fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD);
+  s_font_28_bold = fonts_get_system_font(FONT_KEY_GOTHIC_28_BOLD);
+  Layer *root = window_get_root_layer(window);
+  GRect bounds = layer_get_bounds(root);
+  s_splash_ring = gpath_create(&(GPathInfo){ARRAY_LENGTH(s_ring_points), s_ring_points});
+  s_splash_body = gpath_create(&(GPathInfo){ARRAY_LENGTH(s_body_points), s_body_points});
+  s_tri_path = gpath_create(&(GPathInfo){ARRAY_LENGTH(s_tri_points), s_tri_points});
+  s_d4_path = gpath_create(&(GPathInfo){ARRAY_LENGTH(s_d4_points), (GPoint *)s_d4_points});
+  s_d10_path = gpath_create(&(GPathInfo){ARRAY_LENGTH(s_d10_points), (GPoint *)s_d10_points});
+  s_d20_path = gpath_create(&(GPathInfo){ARRAY_LENGTH(s_d20_points), (GPoint *)s_d20_points});
+  s_bt_connected = connection_service_peek_pebble_app_connection();
+  connection_service_subscribe((ConnectionHandlers){
+      .pebble_app_connection_handler = bt_connection_handler});
+  s_previous_clip = layer_create(bounds);
+  layer_set_clips(s_previous_clip, true);
+  layer_add_child(root, s_previous_clip);
+  s_previous_canvas = layer_create_with_data(bounds, sizeof(ScreenLayerData));
+  layer_set_update_proc(s_previous_canvas, canvas_update);
+  layer_add_child(s_previous_clip, s_previous_canvas);
+  layer_set_hidden(s_previous_clip, true);
+  s_canvas = layer_create_with_data(bounds, sizeof(ScreenLayerData));
+  ScreenLayerData *data = screen_layer_data(s_canvas);
+  data->screen = s_screen;
+  data->tile = s_tile;
+  data->flashlight_on = s_flashlight_on;
+  data->lantern_color = s_lantern_color;
+  layer_set_update_proc(s_canvas, canvas_update);
+  layer_add_child(root, s_canvas);
+  touch_sync();
+  start_launch_motion();
+}
+
+static void window_unload(Window *window) {
+  stop_app_timer(&s_motion_timer);
+  stop_active_services();
+#ifdef PBL_TOUCH
+  if (s_touch_subscribed) {
+    touch_service_unsubscribe();
+    s_touch_subscribed = false;
+  }
+#endif
+  if (!s_exit_persisted) {
+    persist_all();
+    update_app_glance();
+    s_exit_persisted = true;
+  }
+  layer_destroy(s_previous_canvas);
+  s_previous_canvas = NULL;
+  layer_destroy(s_previous_clip);
+  s_previous_clip = NULL;
+  if (s_splash_ring) gpath_destroy(s_splash_ring);
+  if (s_splash_body) gpath_destroy(s_splash_body);
+  if (s_tri_path) gpath_destroy(s_tri_path);
+  if (s_d4_path) gpath_destroy(s_d4_path);
+  if (s_d10_path) gpath_destroy(s_d10_path);
+  if (s_d20_path) gpath_destroy(s_d20_path);
+  s_splash_ring = s_splash_body = s_tri_path = s_d4_path = s_d10_path = s_d20_path = NULL;
+  connection_service_unsubscribe();
+  layer_destroy(s_canvas);
+  s_canvas = NULL;
+  ui_deinit();
+}
+
+static ScreenId initial_wakeup_screen(void) {
+  WakeupId id;
+  int32_t cookie = 0;
+  bool valid = launch_reason() == APP_LAUNCH_WAKEUP && wakeup_get_launch_event(&id, &cookie);
+  if (valid && cookie == FLIP_TIMER_WAKE_COOKIE) {
+    APP_LOG(APP_LOG_LEVEL_INFO, "Timer wakeup launch id=%ld", (long)id);
+    timer_model_handle_wakeup(&s_timer, id, cookie);
+    if (flip_should_route_wakeup(launch_reason(), APP_LAUNCH_WAKEUP, valid, cookie,
+                                 FLIP_TIMER_WAKE_COOKIE, s_timer.state, TIMER_EXPIRED)) {
+      return SCREEN_TIMER_DONE;
+    }
+  } else if (valid && cookie == FLIP_POMO_WAKE_COOKIE) {
+    APP_LOG(APP_LOG_LEVEL_INFO, "Pomodoro wakeup launch id=%ld", (long)id);
+    pomodoro_model_handle_wakeup(&s_pomo, id, cookie);
+    if (s_pomo.state == POMO_WORK_DONE || s_pomo.state == POMO_BREAK_DONE) {
+      return SCREEN_POMODORO;
+    }
+  } else if (valid && cookie == FLIP_INTERVAL_WAKE_COOKIE) {
+    APP_LOG(APP_LOG_LEVEL_INFO, "Interval wakeup launch id=%ld", (long)id);
+    IntervalEvent iv_evt = INTERVAL_EVT_NONE;
+    interval_model_handle_wakeup(&s_interval, id, cookie, &iv_evt);
+    if (iv_evt != INTERVAL_EVT_NONE || s_interval.state == INTERVAL_COMPLETE) {
+      return SCREEN_INTERVAL;
+    }
+  }
+  return SCREEN_PREVIEW;
+}
+
+static void init(void) {
+  s_exit_persisted = false;
+  s_dwell_suppressed = false;
+  timer_model_load(&s_timer);
+  stopwatch_model_load(&s_stopwatch);
+  flip_settings_load(&s_settings);
+  tally_model_load(&s_tally);
+  pomodoro_model_load(&s_pomo, s_settings.pomo_work_min, s_settings.pomo_rounds);
+  dice_model_init(&s_dice, (uint32_t)stopwatch_now_ms());
+  dice_model_load_mode(&s_dice);
+  metronome_model_load(&s_metro, s_settings.metro_bpm, s_settings.metro_mode);
+  interval_model_load(&s_interval, s_settings.interval_work_sec,
+                      s_settings.interval_rest_sec, s_settings.interval_rounds);
+  tip_model_load(&s_tip, s_settings.tip_default_pct);
+  world_clock_model_load(&s_wc);
+  s_compass_data.compass_status = CompassStatusDataInvalid;
+  int saved_color = persist_read_int(400);
+  s_lantern_color = saved_color >= 0 && saved_color < 3 ? saved_color : 0;
+  s_forward_button = determine_forward_button();
+  s_tile = first_enabled_tile();
+  s_screen = initial_wakeup_screen();
+  if (s_screen == SCREEN_TIMER_DONE) {
+    s_tile = TILE_TIMER;
+    if (!s_timer.alerted) {
+      start_timer_alert();
+      timer_model_mark_alerted(&s_timer);
+    }
+  } else if (s_screen == SCREEN_POMODORO) {
+    s_tile = TILE_POMODORO;
+    if (!s_pomo.alerted) {
+      start_timer_alert();
+      pomodoro_model_mark_alerted(&s_pomo);
+    }
+  } else if (s_screen == SCREEN_INTERVAL) {
+    s_tile = TILE_INTERVAL;
+    if (s_interval.state == INTERVAL_COMPLETE && !s_interval.alerted) {
+      start_timer_alert();
+      interval_model_mark_alerted(&s_interval);
+    }
+  }
+  wakeup_service_subscribe(wakeup_handler);
+  app_focus_service_subscribe_handlers((AppFocusHandlers){.will_focus = app_focus_handler, .did_focus = app_did_focus});
+  app_message_register_inbox_received(inbox_received_handler);
+  app_message_open(1024, 128);
+  s_window = window_create();
+  window_set_background_color(s_window, GColorBlack);
+  window_set_click_config_provider(s_window, click_config_provider);
+  window_set_window_handlers(s_window, (WindowHandlers){.load = window_load, .unload = window_unload});
+  window_stack_push(s_window, true);
+  schedule_refresh();
+  APP_LOG(APP_LOG_LEVEL_INFO, "Toolbox Carousel (FlipUtils) started reason=%d forward=%d heap=%u",
+          launch_reason(), s_forward_button, (unsigned)heap_bytes_free());
+}
+
+static void deinit(void) {
+  app_focus_service_unsubscribe();
+  stop_app_timer(&s_motion_timer);
+  stop_active_services();
+#ifdef PBL_TOUCH
+  if (s_touch_subscribed) {
+    touch_service_unsubscribe();
+    s_touch_subscribed = false;
+  }
+#endif
+  if (!s_exit_persisted) {
+    persist_all();
+    update_app_glance();
+    s_exit_persisted = true;
+  }
+  app_message_deregister_callbacks();
+  window_destroy(s_window);
+}
+
+int main(void) {
+  init();
+  app_event_loop();
+  deinit();
+}

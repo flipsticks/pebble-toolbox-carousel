@@ -1,0 +1,116 @@
+{
+  "name": "pebble_flip_utils",
+  "version": "2.2.0",
+  "author": "flipsticks",
+  "private": true,
+  "dependencies": {},
+  "keywords": [
+    "pebble-app",
+    "timer",
+    "stopwatch",
+    "flashlight",
+    "tally",
+    "pomodoro",
+    "dice",
+    "compass",
+    "phone-finder",
+    "metronome",
+    "interval",
+    "hiit",
+    "tip-calculator",
+    "world-clock"
+  ],
+  "pebble": {
+    "displayName": "Toolbox Carousel (FlipUtils)",
+    "uuid": "3e9077f1-498c-40cf-8ce9-2d2db51121ae",
+    "sdkVersion": "3",
+    "projectType": "native",
+    "enableMultiJS": true,
+    "targetPlatforms": [
+      "emery"
+    ],
+    "watchapp": {
+      "watchface": false,
+      "hiddenApp": false,
+      "onlyShownOnCommunication": false
+    },
+    "configPage": "src/config.html",
+    "usesPermissions": [
+      {
+        "name": "FindMyPhone",
+        "reason": "To ring your phone from the Find Phone utility",
+        "required": false
+      }
+    ],
+    "resources": {
+      "media": [
+        {
+          "type": "bitmap",
+          "name": "MENU_ICON",
+          "file": "icons/menu-icon.png",
+          "menuIcon": true,
+          "memoryFormat": "8Bit",
+          "storageFormat": "png"
+        }
+      ]
+    },
+    "messageKeys": {
+      "TileOrder1": 0,
+      "TileOrder2": 1,
+      "TileOrder3": 2,
+      "TileTimerEnabled": 3,
+      "TileFlashlightEnabled": 4,
+      "TileStopwatchEnabled": 5,
+      "LingerTenths": 6,
+      "Quick1Minutes": 7,
+      "Quick2Minutes": 8,
+      "Quick3Minutes": 9,
+      "VibrationMode": 10,
+      "SplashColor": 11,
+      "TileOrder4": 12,
+      "TileOrder5": 13,
+      "TileOrder6": 14,
+      "TileOrder7": 15,
+      "TileTallyEnabled": 16,
+      "TilePomodoroEnabled": 17,
+      "TileDiceEnabled": 18,
+      "TileCompassEnabled": 19,
+      "PomoWorkMinutes": 20,
+      "PomoBreakMinutes": 21,
+      "PomoLongBreakMinutes": 22,
+      "PomoRounds": 23,
+      "TileOrder8": 24,
+      "TileOrder9": 25,
+      "TilePhoneEnabled": 27,
+      "TileMetronomeEnabled": 28,
+      "SpeakerChime": 30,
+      "SpeakerVolume": 31,
+      "TouchEnabled": 32,
+      "MetroBpm": 33,
+      "MetroMode": 34,
+      "PhoneBattery": 35,
+      "PhoneCharging": 36,
+      "PhoneCanRing": 38,
+      "PhoneRingState": 39,
+      "PhoneStatus": 40,
+      "PhoneAction": 41,
+      "BackButtonMode": 44,
+      "TileOrder10": 45,
+      "TileOrder11": 46,
+      "TileOrder12": 47,
+      "TileIntervalEnabled": 48,
+      "TileTipEnabled": 49,
+      "TileWorldClockEnabled": 50,
+      "IntervalWorkSec": 51,
+      "IntervalRestSec": 52,
+      "IntervalRounds": 53,
+      "TipDefaultPct": 54,
+      "WcLabel1": 55,
+      "WcLabel2": 56,
+      "WcLabel3": 57,
+      "WcOffset1": 58,
+      "WcOffset2": 59,
+      "WcOffset3": 60
+    }
+  }
+}

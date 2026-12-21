@@ -1,0 +1,23 @@
+I missed tiles after moving from a Pixel watch, so this widget carousel keeps all your important tools quickly accessible.
+
+Set Toolbox Carousel (FlipUtils) as an Up or Down Quick Launch, then hold that button from any watchface: the carousel opens straight onto your first tool and Up/Down flips through the rest. Pause on a tool and it pulls away into the app, or press Select to jump in. Configure Back to return to your watchface, return to the carousel, or step back through each tool.
+
+Twelve tools, all in one app:
+- Timer: three quick presets plus a custom MM:SS editor. Keeps counting after you leave and wakes the watch when done.
+- Lantern: full-screen White, Warm or Red light using the colour backlight.
+- Stopwatch: lap ladder holding 99 laps, with a session summary and best lap.
+- Tally: three saved counters for scores, reps or headcounts.
+- Pomodoro: focus and break cycles with configurable lengths and rounds.
+- Dice & Coin: coin flip, polyhedral D4, D6, D10, D20 and 2D6. Flick your wrist to roll.
+- Compass: live heading with a lockable course marker.
+- Find Phone: phone battery and Bluetooth link status at a glance, and ring your phone where supported.
+- Metronome: 30-240 BPM through the speaker, haptics, or both.
+- Interval (HIIT): work and rest rounds with speaker chimes, haptics and background wakeups.
+- Tip & Split: instant bill, tip percentage and per-person split calculator.
+- World Clock: three offline cities with day/night labels and a ±1h time scrubber.
+
+Running timers show their countdown in the watch launcher. Alerts can play a speaker chime, and touch controls are optional.
+
+In the phone settings page you can reorder or hide tools, pick a splash colour, choose Back button behaviour, set the auto-open delay, and customise timer presets, Pomodoro/HIIT intervals, default tip %, World Clock cities and alert style. Everything runs on the watch with no account needed.
+
+Built for Pebble Time 2.

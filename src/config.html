@@ -1,0 +1,2252 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Toolbox Carousel (FlipUtils) Settings</title>
+<style>
+  :root {
+    --pbl-bg: #F7F4EC;
+    --pbl-surface: #FFFFFF;
+    --pbl-surface-alt: #F4F2EA;
+    --pbl-ink: #18181B;
+    --pbl-muted: #5C5C68;
+
+    --pbl-accent: #FF5500;
+    --pbl-yellow: #FFCC00;
+    --pbl-blue: #00AAFF;
+    --pbl-green: #00CC66;
+    --pbl-pink: #FF0055;
+    --pbl-purple: #AA55FF;
+
+    --pbl-tint-warm: #FFF6DC;
+    --pbl-tint-accent: #FFE5D6;
+    --pbl-tint-blue: #E4F6FF;
+    --pbl-tint-green: #EBF9F1;
+    --pbl-tint-purple: #F3E8FF;
+    --pbl-tint-add: #FFF9E6;
+
+    --pbl-border: 2.5px solid var(--pbl-ink);
+    --pbl-border-thin: 2px solid var(--pbl-ink);
+    --pbl-shadow: 3px 3px 0 var(--pbl-ink);
+    --pbl-shadow-sm: 2px 2px 0 var(--pbl-ink);
+    --pbl-shadow-pressed: 1px 1px 0 var(--pbl-ink);
+    --pbl-r-card: 14px;
+    --pbl-r-ui: 10px;
+    --pbl-r-btn: 12px;
+
+    --pbl-font-sans: ui-rounded, "SF Pro Rounded", "Avenir Next", -apple-system,
+      BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    --pbl-font-mono: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+  }
+
+  *, *::before, *::after {
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    max-width: 100%;
+    min-height: 100dvh;
+    overflow-x: hidden;
+    background-color: var(--pbl-bg);
+    background-image: radial-gradient(rgba(24, 24, 27, 0.1) 1px, transparent 1px);
+    background-size: 12px 12px;
+    color: var(--pbl-ink);
+    font-family: var(--pbl-font-sans);
+    font-size: 14px;
+    line-height: 1.4;
+  }
+
+  .pbl-app {
+    width: 100%;
+    max-width: 480px;
+    min-height: 100dvh;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    overflow-x: hidden;
+  }
+
+  /* Sticky Top Bar */
+  .pbl-topbar {
+    position: sticky;
+    top: 0;
+    z-index: 25;
+    background: var(--pbl-accent);
+    color: #FFFFFF;
+    padding: 12px 14px;
+    border-bottom: var(--pbl-border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .pbl-app-title {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font-size: 16px;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+  }
+
+  .pbl-app-icon {
+    width: 28px;
+    height: 28px;
+    background: var(--pbl-yellow);
+    color: var(--pbl-ink);
+    border: var(--pbl-border-thin);
+    border-radius: 8px;
+    box-shadow: var(--pbl-shadow-sm);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .pbl-pill {
+    font-family: var(--pbl-font-mono);
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    background: var(--pbl-surface);
+    color: var(--pbl-ink);
+    border: var(--pbl-border-thin);
+    border-radius: 999px;
+    padding: 3px 9px;
+    box-shadow: var(--pbl-shadow-sm);
+    white-space: nowrap;
+  }
+
+  .pbl-pill.is-dirty { background: var(--pbl-yellow); }
+  .pbl-pill.is-saved { background: #55FFAA; }
+  .pbl-pill.is-warn { background: #FFD6E5; }
+  .pbl-pill[hidden] { display: none; }
+
+  /* Tabs */
+  .pbl-tabs {
+    display: flex;
+    gap: 7px;
+    padding: 10px 14px 4px;
+  }
+
+  .pbl-tab {
+    flex: 1;
+    appearance: none;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 800;
+    padding: 8px 4px;
+    min-height: 38px;
+    border: var(--pbl-border-thin);
+    border-radius: var(--pbl-r-ui);
+    background: var(--pbl-surface);
+    color: #3A3A44;
+    cursor: pointer;
+    transition: transform 80ms ease, box-shadow 80ms ease, background-color 80ms ease;
+  }
+
+  .pbl-tab[aria-selected="true"] {
+    background: var(--pbl-yellow);
+    color: var(--pbl-ink);
+    box-shadow: 2.5px 2.5px 0 var(--pbl-ink);
+    transform: translate(-1px, -1px);
+  }
+
+  /* Scrollable Body */
+  .pbl-body {
+    flex: 1;
+    width: 100%;
+    min-width: 0;
+    padding: 12px 12px 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .pbl-panel {
+    display: none;
+    flex-direction: column;
+    gap: 12px;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .pbl-panel.is-active {
+    display: flex;
+  }
+
+  /* Cards */
+  .pbl-card {
+    background: var(--pbl-surface);
+    border: var(--pbl-border);
+    border-radius: var(--pbl-r-card);
+    box-shadow: var(--pbl-shadow);
+    padding: 11px;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .pbl-card-warm { background: var(--pbl-tint-warm); }
+  .pbl-card.is-muted { opacity: 0.62; }
+
+  .pbl-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+
+  .pbl-card-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  .pbl-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 3px;
+    border: 2px solid var(--pbl-ink);
+    background: var(--pbl-yellow);
+    display: inline-block;
+    flex-shrink: 0;
+  }
+
+  .pbl-meta {
+    font-family: var(--pbl-font-mono);
+    font-size: 10px;
+    font-weight: 800;
+    color: var(--pbl-muted);
+    text-transform: uppercase;
+  }
+
+  /* Live Watch Splash Preview */
+  .pbl-preview {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    background: var(--pbl-tint-warm);
+    border: var(--pbl-border);
+    border-radius: var(--pbl-r-card);
+    box-shadow: var(--pbl-shadow);
+    padding: 12px;
+  }
+
+  .pbl-watch-btn {
+    appearance: none;
+    border: none;
+    background: transparent;
+    padding: 0;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  .pbl-watch-rect {
+    width: 84px;
+    height: 98px;
+    background: #232329;
+    border: var(--pbl-border);
+    border-radius: 16px;
+    padding: 6px;
+    position: relative;
+    box-shadow: 2.5px 2.5px 0 var(--pbl-ink);
+    transition: transform 70ms ease;
+  }
+
+  .pbl-watch-btn:active .pbl-watch-rect {
+    transform: translate(1.5px, 1.5px);
+  }
+
+  .pbl-watch-rect::after {
+    content: "";
+    position: absolute;
+    right: -5px;
+    top: 20px;
+    width: 4px;
+    height: 14px;
+    background: var(--pbl-ink);
+    border-radius: 0 3px 3px 0;
+    box-shadow: 0 18px 0 var(--pbl-ink), 0 36px 0 var(--pbl-ink);
+  }
+
+  .pbl-watch-lcd {
+    width: 100%;
+    height: 100%;
+    border-radius: 8px;
+    border: var(--pbl-border-thin);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    transition: background-color 120ms ease;
+  }
+
+  .pbl-watch-lbl {
+    font-family: var(--pbl-font-mono);
+    font-size: 8px;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    line-height: 1;
+  }
+
+  .pbl-preview-info { flex: 1; min-width: 0; }
+  .pbl-preview-title { font-size: 14px; font-weight: 800; margin-bottom: 2px; }
+  .pbl-preview-meta {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--pbl-muted);
+    margin-bottom: 6px;
+  }
+
+  .pbl-strip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--pbl-muted);
+  }
+
+  .pbl-strip-pill {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border: 1.5px solid var(--pbl-ink);
+    border-radius: 999px;
+    background: var(--pbl-surface);
+    color: var(--pbl-ink);
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .pbl-strip-pill.is-focus {
+    background: var(--pbl-yellow);
+    box-shadow: 1.5px 1.5px 0 var(--pbl-ink);
+  }
+
+  /* Reorderable Utility List (flat hairline rows; borders only while dragging) */
+  .pbl-list {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+  }
+
+  .pbl-list-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 2px 8px 0;
+    border-bottom: 1.5px solid rgba(24, 24, 27, 0.14);
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    user-select: none;
+    -webkit-user-select: none;
+    position: relative;
+    z-index: 1;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .pbl-list-item:last-child { border-bottom: none; }
+
+  .pbl-list-item.is-off {
+    opacity: 0.52;
+  }
+
+  .pbl-list-item.is-dragging {
+    z-index: 30;
+    padding: 8px 6px 8px 2px;
+    border: var(--pbl-border-thin);
+    border-radius: 10px;
+    background: var(--pbl-tint-warm);
+    box-shadow: 4px 4px 0 var(--pbl-ink);
+    transition: none !important;
+  }
+
+  .pbl-drag-handle {
+    width: 26px;
+    min-height: 38px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--pbl-font-mono);
+    font-size: 13px;
+    font-weight: 900;
+    color: #6B6B78;
+    cursor: grab;
+    touch-action: none;
+    flex-shrink: 0;
+  }
+
+  .pbl-drag-handle:active { cursor: grabbing; color: var(--pbl-ink); }
+
+  .pbl-item-text { flex: 1; min-width: 0; }
+  .pbl-item-name {
+    font-size: 13px;
+    font-weight: 800;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+  }
+
+  .pbl-tag {
+    font-family: var(--pbl-font-mono);
+    font-size: 9px;
+    font-weight: 800;
+    padding: 1px 5px;
+    border: 1.5px solid var(--pbl-ink);
+    border-radius: 5px;
+    background: var(--pbl-tint-blue);
+    text-transform: uppercase;
+  }
+
+  .pbl-tag-spkr { background: var(--pbl-tint-accent); }
+
+  .pbl-item-sub {
+    font-size: 11px;
+    color: var(--pbl-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .pbl-nudge-pair {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .pbl-nudge-btn {
+    appearance: none;
+    border: 1.5px solid var(--pbl-ink);
+    border-radius: 5px;
+    background: var(--pbl-surface-alt);
+    color: var(--pbl-ink);
+    width: 22px;
+    height: 18px;
+    font-size: 9px;
+    font-weight: 900;
+    line-height: 1;
+    padding: 0;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .pbl-nudge-btn:disabled { opacity: 0.3; cursor: default; }
+
+  .pbl-rank {
+    font-family: var(--pbl-font-mono);
+    font-size: 10px;
+    font-weight: 800;
+    min-width: 28px;
+    text-align: center;
+    padding: 2px 5px;
+    border: 1.5px solid var(--pbl-ink);
+    border-radius: 6px;
+    background: var(--pbl-surface-alt);
+  }
+
+  .pbl-list-note {
+    margin-top: 8px;
+    font-family: var(--pbl-font-mono);
+    font-size: 10px;
+    font-weight: 800;
+    color: #B45309;
+    min-height: 14px;
+  }
+
+  /* Rows, Toggles, Chips, Segmented Controls */
+  .pbl-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 7px 0;
+  }
+
+  .pbl-row + .pbl-row {
+    border-top: 1.5px dashed rgba(24, 24, 27, 0.22);
+  }
+
+  .pbl-label { font-size: 13px; font-weight: 800; }
+  .pbl-hint { font-size: 11px; color: var(--pbl-muted); }
+
+  .pbl-toggle {
+    appearance: none;
+    width: 46px;
+    height: 26px;
+    border-radius: 999px;
+    border: var(--pbl-border-thin);
+    background: #E2DFD5;
+    position: relative;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background-color 120ms ease;
+  }
+
+  .pbl-toggle:checked { background: var(--pbl-green); }
+  .pbl-toggle:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  .pbl-toggle::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: #FFFFFF;
+    border: var(--pbl-border-thin);
+    transition: transform 120ms ease;
+  }
+
+  .pbl-toggle:checked::after { transform: translateX(20px); }
+
+  .pbl-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 10px;
+  }
+
+  .pbl-chip {
+    appearance: none;
+    font: inherit;
+    font-size: 11.5px;
+    font-weight: 800;
+    min-height: 34px;
+    padding: 5px 11px;
+    border: var(--pbl-border-thin);
+    border-radius: 999px;
+    background: var(--pbl-surface-alt);
+    color: var(--pbl-ink);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .pbl-chip.is-active {
+    background: var(--pbl-tint-blue);
+    box-shadow: var(--pbl-shadow-sm);
+  }
+
+  .pbl-chip:active {
+    transform: translate(1.5px, 1.5px);
+    box-shadow: var(--pbl-shadow-pressed);
+  }
+
+  /* Slider */
+  .pbl-slider {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 12px;
+    margin-top: 8px;
+    background: var(--pbl-surface-alt);
+    border: var(--pbl-border-thin);
+    border-radius: 999px;
+    outline: none;
+  }
+
+  .pbl-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 22px;
+    height: 22px;
+    background: var(--pbl-yellow);
+    border: var(--pbl-border);
+    border-radius: 6px;
+    box-shadow: 1.5px 1.5px 0 var(--pbl-ink);
+    cursor: pointer;
+  }
+
+  /* Swatches + 64-Color Matrix */
+  .pbl-swatches {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+  }
+
+  .pbl-swatch {
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+    border: var(--pbl-border-thin);
+    padding: 0;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  .pbl-swatch.is-active {
+    box-shadow: 0 0 0 2px #FFFFFF, 0 0 0 4.5px var(--pbl-ink);
+    transform: scale(1.06);
+  }
+
+  .pbl-gcolor-grid {
+    margin-top: 10px;
+    display: grid;
+    grid-template-columns: repeat(8, 1fr);
+    gap: 5px;
+    padding: 8px;
+    background: var(--pbl-surface-alt);
+    border: var(--pbl-border-thin);
+    border-radius: var(--pbl-r-ui);
+  }
+
+  .pbl-gcolor-grid[hidden] { display: none; }
+
+  .pbl-gcolor-cell {
+    aspect-ratio: 1;
+    border: 1.5px solid var(--pbl-ink);
+    border-radius: 5px;
+    cursor: pointer;
+    padding: 0;
+  }
+
+  .pbl-gcolor-cell.is-active {
+    box-shadow: 0 0 0 2px #FFFFFF, 0 0 0 4px var(--pbl-ink);
+    transform: scale(1.1);
+    z-index: 2;
+  }
+
+  /* Steppers */
+  .pbl-step-grid-3 {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .pbl-step-grid-2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .pbl-step-box {
+    background: var(--pbl-surface-alt);
+    border: var(--pbl-border-thin);
+    border-radius: var(--pbl-r-ui);
+    padding: 8px 6px;
+    text-align: center;
+  }
+
+  .pbl-step-lbl {
+    font-family: var(--pbl-font-mono);
+    font-size: 10px;
+    font-weight: 800;
+    color: var(--pbl-muted);
+    text-transform: uppercase;
+    margin-bottom: 6px;
+  }
+
+  .pbl-step-ctrl {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+  }
+
+  .pbl-step-btn {
+    appearance: none;
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    border: var(--pbl-border-thin);
+    background: var(--pbl-surface);
+    color: var(--pbl-ink);
+    font-size: 16px;
+    font-weight: 900;
+    line-height: 1;
+    padding: 0;
+    box-shadow: 1.5px 1.5px 0 var(--pbl-ink);
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  .pbl-step-btn:active {
+    transform: translate(1.5px, 1.5px);
+    box-shadow: none;
+    background: var(--pbl-yellow);
+  }
+
+  .pbl-step-val {
+    font-family: var(--pbl-font-mono);
+    font-size: 15px;
+    font-weight: 800;
+    min-width: 24px;
+    text-align: center;
+  }
+
+  /* Segmented Control */
+  .pbl-seg {
+    display: flex;
+    border: var(--pbl-border-thin);
+    border-radius: 10px;
+    overflow: hidden;
+    background: var(--pbl-surface-alt);
+  }
+
+  .pbl-seg button {
+    flex: 1;
+    appearance: none;
+    border: none;
+    background: transparent;
+    font: inherit;
+    font-size: 11.5px;
+    font-weight: 800;
+    min-height: 36px;
+    padding: 6px 4px;
+    color: var(--pbl-ink);
+    cursor: pointer;
+  }
+
+  .pbl-seg button + button { border-left: var(--pbl-border-thin); }
+  .pbl-seg button.is-active { background: var(--pbl-blue); color: #FFFFFF; }
+
+  /* Conditional Drawer */
+  .pbl-subdrawer {
+    margin-top: 8px;
+    padding: 10px 11px;
+    border: var(--pbl-border-thin);
+    border-radius: var(--pbl-r-ui);
+    background: var(--pbl-tint-green);
+  }
+
+  .pbl-subdrawer[hidden] { display: none; }
+
+  /* Status Badge */
+  .pbl-status {
+    font-family: var(--pbl-font-mono);
+    font-size: 10px;
+    font-weight: 800;
+    padding: 2px 8px;
+    border: 1.8px solid var(--pbl-ink);
+    border-radius: 999px;
+    text-transform: uppercase;
+    background: var(--pbl-surface-alt);
+  }
+  .pbl-status.is-ok { background: #55FFAA; }
+  .pbl-status.is-info { background: var(--pbl-tint-blue); }
+  .pbl-status.is-warn { background: #FFD6E5; }
+
+  .pbl-muted-box {
+    background: var(--pbl-surface-alt);
+    border: 2px dashed var(--pbl-ink);
+    border-radius: var(--pbl-r-ui);
+    padding: 10px;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--pbl-muted);
+    text-align: center;
+  }
+
+  .pbl-wc-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 128px;
+    gap: 8px;
+    align-items: center;
+    padding: 6px 0;
+  }
+  .pbl-wc-row + .pbl-wc-row {
+    border-top: 1.5px dashed rgba(24, 24, 27, 0.22);
+  }
+  .pbl-input, .pbl-select {
+    font: inherit;
+    font-family: var(--pbl-font-mono);
+    font-size: 12px;
+    font-weight: 800;
+    min-height: 36px;
+    padding: 6px 9px;
+    border: var(--pbl-border-thin);
+    border-radius: 9px;
+    background: var(--pbl-surface-alt);
+    color: var(--pbl-ink);
+    width: 100%;
+    min-width: 0;
+  }
+  .pbl-input { text-transform: uppercase; }
+  .pbl-input:focus, .pbl-select:focus {
+    outline: none;
+    background: var(--pbl-tint-warm);
+    box-shadow: 2px 2px 0 var(--pbl-ink);
+  }
+
+  .pbl-textarea {
+    width: 100%;
+    min-height: 92px;
+    font-family: var(--pbl-font-mono);
+    font-size: 11px;
+    padding: 8px;
+    border: var(--pbl-border-thin);
+    border-radius: var(--pbl-r-ui);
+    background: var(--pbl-surface);
+    color: var(--pbl-ink);
+    resize: vertical;
+  }
+
+  /* Sticky Bottom Action Dock */
+  .pbl-dock {
+    position: sticky;
+    bottom: 0;
+    z-index: 25;
+    background: var(--pbl-surface);
+    border-top: var(--pbl-border);
+    padding: 10px 14px calc(12px + env(safe-area-inset-bottom, 0px));
+    display: flex;
+    gap: 9px;
+  }
+
+  .pbl-btn {
+    appearance: none;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 800;
+    min-height: 44px;
+    padding: 10px 14px;
+    border: var(--pbl-border);
+    border-radius: var(--pbl-r-btn);
+    background: var(--pbl-bg);
+    color: var(--pbl-ink);
+    box-shadow: 2.5px 2.5px 0 var(--pbl-ink);
+    cursor: pointer;
+    transition: transform 70ms ease, box-shadow 70ms ease;
+  }
+
+  .pbl-btn-sm {
+    min-height: 32px;
+    padding: 4px 10px;
+    font-size: 11px;
+    border-width: 2px;
+    box-shadow: var(--pbl-shadow-sm);
+  }
+
+  .pbl-btn-primary {
+    flex: 1;
+    background: var(--pbl-accent);
+    color: #FFFFFF;
+    letter-spacing: 0.02em;
+    box-shadow: var(--pbl-shadow);
+  }
+
+  .pbl-btn-danger {
+    background: var(--pbl-pink);
+    color: #FFFFFF;
+  }
+
+  .pbl-btn:active {
+    transform: translate(2px, 2px);
+    box-shadow: var(--pbl-shadow-pressed);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition: none !important; }
+  }
+</style>
+</head>
+<body>
+<div class="pbl-app">
+  <!-- Sticky Top Bar -->
+  <header class="pbl-topbar">
+    <div class="pbl-app-title">
+      <span class="pbl-app-icon" aria-hidden="true">
+        <svg width="16" height="16" viewBox="0 0 16 16">
+          <rect x="2" y="1.5" width="10" height="13" rx="2.2" fill="#18181B"/>
+          <rect x="12.5" y="3.5" width="1.8" height="2.2" rx="0.6" fill="#18181B"/>
+          <rect x="12.5" y="6.9" width="1.8" height="2.2" rx="0.6" fill="#18181B"/>
+          <rect x="12.5" y="10.3" width="1.8" height="2.2" rx="0.6" fill="#18181B"/>
+          <path d="M5 6.3 L7 4.2 L9 6.3 M7 4.5 V11.5 M5 9.7 L7 11.8 L9 9.7" fill="none" stroke="#FFFFFF" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </span>
+      <span>FlipUtils</span>
+    </div>
+    <span id="statusPill" class="pbl-pill" hidden></span>
+  </header>
+
+  <!-- Segmented Tabs -->
+  <nav class="pbl-tabs" role="tablist" aria-label="Settings Sections">
+    <button type="button" class="pbl-tab" role="tab" data-tab="carousel" aria-selected="true">Carousel</button>
+    <button type="button" class="pbl-tab" role="tab" data-tab="look" aria-selected="false">Controls</button>
+    <button type="button" class="pbl-tab" role="tab" data-tab="timers" aria-selected="false">Tools</button>
+    <button type="button" class="pbl-tab" role="tab" data-tab="plugins" aria-selected="false">Plugins</button>
+  </nav>
+
+  <main class="pbl-body">
+    <!-- TAB 1: CAROUSEL -->
+    <section class="pbl-panel is-active" data-panel="carousel">
+      <div class="pbl-preview">
+        <button type="button" id="watchPreviewBtn" class="pbl-watch-btn" title="Tap to preview next tool">
+          <div class="pbl-watch-rect">
+            <div id="watchLcd" class="pbl-watch-lcd">
+              <div id="watchIcon"></div>
+              <div id="watchLabel" class="pbl-watch-lbl">TIMER</div>
+            </div>
+          </div>
+        </button>
+        <div class="pbl-preview-info">
+          <div id="previewTitle" class="pbl-preview-title">Opens on Timer</div>
+          <div id="previewMeta" class="pbl-preview-meta">Auto-opens in 1.5s · 12 enabled</div>
+          <div id="previewStrip" class="pbl-strip"></div>
+        </div>
+      </div>
+
+      <div class="pbl-card">
+        <div class="pbl-card-head">
+          <span class="pbl-card-title">Utilities &amp; Order</span>
+          <span id="activeCountMeta" class="pbl-meta">12 of 12 on</span>
+        </div>
+        <div class="pbl-hint" style="margin-bottom:4px;">Drag handles or tap arrows to reorder.</div>
+        <div id="utilityList" class="pbl-list"></div>
+        <div id="listNote" class="pbl-list-note"></div>
+      </div>
+    </section>
+
+    <!-- TAB 2: CONTROLS & APPEARANCE -->
+    <section class="pbl-panel" data-panel="look">
+      <div class="pbl-card">
+        <div class="pbl-card-head">
+          <span class="pbl-card-title">Back Button</span>
+        </div>
+        <div id="backModeSeg" class="pbl-seg" role="radiogroup" aria-label="Back Button Behavior">
+          <button type="button" data-back="0">Watchface</button>
+          <button type="button" data-back="1">Carousel</button>
+          <button type="button" data-back="2">Step Back</button>
+        </div>
+        <div id="backModeHint" class="pbl-hint" style="margin-top:8px;">Returns straight to your watchface from any tool.</div>
+      </div>
+
+      <div class="pbl-card">
+        <div class="pbl-card-head">
+          <span class="pbl-card-title">Auto-Open Delay</span>
+          <span id="lingerReadout" class="pbl-pill" style="background:var(--pbl-tint-warm);text-transform:none;">1.5s</span>
+        </div>
+        <div class="pbl-hint">Seconds before the highlighted tool opens automatically. Press Select to open sooner.</div>
+        <input id="lingerSlider" class="pbl-slider" type="range" min="5" max="50" step="1" value="15">
+        <div id="lingerChips" class="pbl-chips">
+          <button type="button" class="pbl-chip" data-linger="8">0.8s</button>
+          <button type="button" class="pbl-chip" data-linger="15">1.5s</button>
+          <button type="button" class="pbl-chip" data-linger="30">3.0s</button>
+          <button type="button" class="pbl-chip" data-linger="50">5.0s</button>
+        </div>
+      </div>
+
+      <div class="pbl-card">
+        <div class="pbl-card-head">
+          <span class="pbl-card-title">Splash Color</span>
+          <span id="colorBadge" class="pbl-meta">#000000 · White text</span>
+        </div>
+        <div class="pbl-swatches" id="quickSwatches"></div>
+        <div id="gcolorGrid" class="pbl-gcolor-grid" hidden></div>
+        <div class="pbl-hint" style="margin-top:8px;">Icons and titles switch between white and black automatically for contrast.</div>
+      </div>
+
+      <div class="pbl-card">
+        <div class="pbl-card-head">
+          <span class="pbl-card-title">Touch Controls</span>
+        </div>
+        <div class="pbl-row" style="border-top:none;padding-top:0;">
+          <div>
+            <div class="pbl-label">Enable touch gestures</div>
+            <div class="pbl-hint">Swipe &amp; tap carousel, Tally +/−, and Lantern toggle.</div>
+          </div>
+          <input id="touchToggle" class="pbl-toggle" type="checkbox" checked>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: TOOLS & ALERTS -->
+    <section class="pbl-panel" data-panel="timers">
+      <div id="timerCard" class="pbl-card">
+        <div class="pbl-card-head">
+          <span class="pbl-card-title">Timer Presets</span>
+        </div>
+        <div id="timerBody"></div>
+      </div>
+
+      <div id="pomoCard" class="pbl-card">
+        <div class="pbl-card-head">
+          <span class="pbl-card-title">Pomodoro Intervals</span>
+          <span id="pomoRoundsMeta" class="pbl-meta">4 rounds</span>
+        </div>
+        <div id="pomoBody"></div>
+      </div>
+
+      <div id="intervalCard" class="pbl-card">
+        <div class="pbl-card-head">
+          <span class="pbl-card-title">Interval (HIIT)</span>
+          <span id="intervalRoundsMeta" class="pbl-meta">6 rounds</span>
+        </div>
+        <div id="intervalBody"></div>
+      </div>
+
+      <div id="tipCard" class="pbl-card">
+        <div class="pbl-card-head">
+          <span class="pbl-card-title">Tip &amp; Split</span>
+          <span id="tipDefaultMeta" class="pbl-meta">15% default</span>
+        </div>
+        <div id="tipBody"></div>
+      </div>
+
+      <div id="wcCard" class="pbl-card">
+        <div class="pbl-card-head">
+          <span class="pbl-card-title">World Clock Cities</span>
+          <span class="pbl-meta">Offline UTC</span>
+        </div>
+        <div id="wcBody"></div>
+      </div>
+
+      <div id="metroCard" class="pbl-card">
+        <div class="pbl-card-head">
+          <span class="pbl-card-title">Metronome Defaults</span>
+        </div>
+        <div class="pbl-row" style="border-top:none;padding-top:0;">
+          <div>
+            <div class="pbl-label">Starting Tempo</div>
+            <div class="pbl-hint">30–240 BPM</div>
+          </div>
+          <div class="pbl-step-ctrl" style="width:116px;">
+            <button type="button" id="metroBpmMinus" class="pbl-step-btn">−</button>
+            <span id="metroBpmVal" class="pbl-step-val">120</span>
+            <button type="button" id="metroBpmPlus" class="pbl-step-btn">+</button>
+          </div>
+        </div>
+        <div class="pbl-chips" id="metroChips" style="margin-top:4px; margin-bottom:10px;">
+          <button type="button" class="pbl-chip" data-bpm="60">60</button>
+          <button type="button" class="pbl-chip" data-bpm="90">90</button>
+          <button type="button" class="pbl-chip" data-bpm="120">120</button>
+          <button type="button" class="pbl-chip" data-bpm="140">140</button>
+        </div>
+        <div class="pbl-row">
+          <div>
+            <div class="pbl-label">Beat Output</div>
+            <div class="pbl-hint">Hold Select on watch to switch.</div>
+          </div>
+          <div id="metroModeSeg" class="pbl-seg" style="width:168px;">
+            <button type="button" data-mode="0">Both</button>
+            <button type="button" data-mode="1">Spkr</button>
+            <button type="button" data-mode="2">Vibe</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="alertsCard" class="pbl-card">
+        <div class="pbl-card-head">
+          <span class="pbl-card-title">Ending Alerts</span>
+        </div>
+        <div id="vibeSeg" class="pbl-seg" role="radiogroup" aria-label="Ending Vibration">
+          <button type="button" data-vibe="0">Pulse</button>
+          <button type="button" data-vibe="1">Long</button>
+          <button type="button" data-vibe="2">2×</button>
+          <button type="button" data-vibe="3">3×</button>
+          <button type="button" data-vibe="4">None</button>
+        </div>
+        <div class="pbl-row" style="margin-top:8px;">
+          <div>
+            <div class="pbl-label">Speaker Chime</div>
+            <div class="pbl-hint">Plays on timer completion and D20 1 or 20.</div>
+          </div>
+          <input id="chimeToggle" class="pbl-toggle" type="checkbox" checked>
+        </div>
+        <div id="chimeDrawer" class="pbl-subdrawer">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <span class="pbl-label" style="font-size:12px;">Volume</span>
+            <span id="volReadout" class="pbl-meta" style="color:var(--pbl-ink);">80%</span>
+          </div>
+          <input id="volSlider" class="pbl-slider" type="range" min="10" max="100" step="5" value="80">
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: PLUGINS & BACKUP -->
+    <section class="pbl-panel" data-panel="plugins">
+      <div class="pbl-card">
+        <div class="pbl-card-head">
+          <span class="pbl-card-title">Connected Data</span>
+          <button type="button" id="refreshBtn" class="pbl-btn pbl-btn-sm" style="background:var(--pbl-yellow);">Refresh</button>
+        </div>
+        <div class="pbl-row" style="border-top:none;padding-top:0;">
+          <div>
+            <div class="pbl-label">Find Phone</div>
+            <div id="phoneStatusSub" class="pbl-hint">Checking phone connection…</div>
+          </div>
+          <span id="phoneStatusBadge" class="pbl-status" hidden></span>
+        </div>
+      </div>
+
+      <div class="pbl-card pbl-card-warm">
+        <div class="pbl-card-head" style="margin-bottom:6px;">
+          <span class="pbl-card-title">Backup &amp; Restore</span>
+          <button type="button" id="toggleJsonBtn" class="pbl-btn pbl-btn-sm">Edit JSON</button>
+        </div>
+        <div class="pbl-hint">Copy your settings or paste a saved backup.</div>
+        <div id="jsonDrawer" hidden style="margin-top:8px;">
+          <textarea id="jsonArea" class="pbl-textarea" spellcheck="false"></textarea>
+          <div style="display:flex; gap:8px; margin-top:8px;">
+            <button type="button" id="copyJsonBtn" class="pbl-btn pbl-btn-sm" style="flex:1; background:#fff;">Copy</button>
+            <button type="button" id="applyJsonBtn" class="pbl-btn pbl-btn-sm" style="flex:1; background:var(--pbl-yellow);">Import</button>
+          </div>
+          <div id="jsonNote" class="pbl-hint" style="margin-top:6px;"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Sticky Bottom Action Dock -->
+  <footer class="pbl-dock">
+    <button type="button" id="resetBtn" class="pbl-btn">↺ Reset</button>
+    <button type="button" id="saveBtn" class="pbl-btn pbl-btn-primary">Save to Watch</button>
+  </footer>
+</div>
+
+<script>
+(function() {
+  'use strict';
+
+  var TILES = [
+    { id: 0, name: 'Timer', short: 'Timer', sub: 'Quick dial & custom', color: '#FF5555' },
+    { id: 1, name: 'Lantern', short: 'Lantern', sub: 'White · Warm · Red light', color: '#55FFAA' },
+    { id: 2, name: 'Stopwatch', short: 'Stop', sub: '99-lap ladder & summary', color: '#0055FF' },
+    { id: 3, name: 'Tally Counter', short: 'Tally', sub: '3 persistent slots · touch +/−', color: '#FFAA00' },
+    { id: 4, name: 'Pomodoro', short: 'Pomo', sub: 'Focus, breaks & wakeups', color: '#FF0055' },
+    { id: 5, name: 'Dice & Coin', short: 'Dice', sub: 'Coin, d4–d20, 2d6 · flick roll', color: '#AA55FF' },
+    { id: 6, name: 'Compass', short: 'Compass', sub: 'Live magnetic bearing & lock', color: '#00AAFF' },
+    { id: 7, name: 'Find Phone', short: 'Find Phone', sub: 'Battery, Bluetooth & ring phone', color: '#00AA55' },
+    { id: 8, name: 'Metronome', short: 'Metro', sub: '30–240 BPM · speaker & haptic', color: '#00AAAA' },
+    { id: 9, name: 'Interval (HIIT)', short: 'Interval', sub: 'Work & rest timer · chimes', color: '#FF5500' },
+    { id: 10, name: 'Tip & Split', short: 'Tip', sub: 'Bill, tip % & even split', color: '#55AA00' },
+    { id: 11, name: 'World Clock', short: 'World', sub: '3 offline cities · ±1h scrub', color: '#0055AA' }
+  ];
+
+  var DEFAULT_WC_CITIES = [
+    { label: 'LONDON', offsetMin: 0 },
+    { label: 'SYDNEY', offsetMin: 660 },
+    { label: 'NEW YORK', offsetMin: -300 }
+  ];
+
+  var WC_OFFSETS = [
+    [-720, 'UTC-12'], [-660, 'UTC-11'], [-600, 'UTC-10'], [-540, 'UTC-9'],
+    [-480, 'UTC-8'], [-420, 'UTC-7'], [-360, 'UTC-6'], [-300, 'UTC-5'],
+    [-240, 'UTC-4'], [-210, 'UTC-3:30'], [-180, 'UTC-3'], [-120, 'UTC-2'],
+    [-60, 'UTC-1'], [0, 'UTC+0'], [60, 'UTC+1'], [120, 'UTC+2'],
+    [180, 'UTC+3'], [210, 'UTC+3:30'], [240, 'UTC+4'], [270, 'UTC+4:30'],
+    [300, 'UTC+5'], [330, 'UTC+5:30'], [345, 'UTC+5:45'], [360, 'UTC+6'],
+    [390, 'UTC+6:30'], [420, 'UTC+7'], [480, 'UTC+8'], [525, 'UTC+8:45'],
+    [540, 'UTC+9'], [570, 'UTC+9:30'], [600, 'UTC+10'], [630, 'UTC+10:30'],
+    [660, 'UTC+11'], [720, 'UTC+12'], [780, 'UTC+13'], [840, 'UTC+14']
+  ];
+
+  var BACK_MODE_HINTS = [
+    'Returns straight to your watchface from any tool.',
+    'Returns to the carousel first; press Back again to exit.',
+    'Steps back through sub-screens first, then the carousel, then watchface.'
+  ];
+
+  var FAVORITE_COLORS = [
+    { name: 'Ink', num: 0x000000 },
+    { name: 'White', num: 0xFFFFFF },
+    { name: 'Coral', num: 0xFF5555 },
+    { name: 'Blue', num: 0x0055FF },
+    { name: 'Mint', num: 0x55FFAA },
+    { name: 'Amber', num: 0xFFAA00 },
+    { name: 'Purple', num: 0xAA55FF }
+  ];
+
+  var ALL_64_COLORS = [];
+  (function buildPalette() {
+    var lv = [0x00, 0x55, 0xAA, 0xFF];
+    for (var r = 0; r < 4; r++) {
+      for (var g = 0; g < 4; g++) {
+        for (var b = 0; b < 4; b++) {
+          ALL_64_COLORS.push((lv[r] << 16) | (lv[g] << 8) | lv[b]);
+        }
+      }
+    }
+  })();
+
+  function defaultState() {
+    return {
+      order: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
+      enabled: [true, true, true, true, true, true, true, true, true, true, true, true],
+      lingerTenths: 15,
+      quickMinutes: [5, 10, 15],
+      vibration: 0,
+      splashColor: 0,
+      pomoWork: 25,
+      pomoBreak: 5,
+      pomoLongBreak: 15,
+      pomoRounds: 4,
+      speakerChime: true,
+      speakerVolume: 80,
+      touchEnabled: true,
+      metroBpm: 120,
+      metroMode: 0,
+      backMode: 0,
+      intervalWorkSec: 30,
+      intervalRestSec: 15,
+      intervalRounds: 6,
+      tipDefaultPct: 15,
+      wcCities: [
+        { label: DEFAULT_WC_CITIES[0].label, offsetMin: DEFAULT_WC_CITIES[0].offsetMin },
+        { label: DEFAULT_WC_CITIES[1].label, offsetMin: DEFAULT_WC_CITIES[1].offsetMin },
+        { label: DEFAULT_WC_CITIES[2].label, offsetMin: DEFAULT_WC_CITIES[2].offsetMin }
+      ]
+    };
+  }
+
+  function clampInt(val, min, max, fallback) {
+    var n = parseInt(val, 10);
+    if (!isFinite(n)) return fallback;
+    return Math.max(min, Math.min(max, n));
+  }
+
+  function sanitizeClientState(raw) {
+    var def = defaultState();
+    var src = raw && typeof raw === 'object' ? raw : {};
+    var used = {};
+    var order = [];
+    if (Array.isArray(src.order)) {
+      src.order.forEach(function(v) {
+        var id = parseInt(v, 10);
+        if (isFinite(id) && id >= 0 && id < TILES.length && !used[id]) {
+          used[id] = true;
+          order.push(id);
+        }
+      });
+    }
+    for (var t = 0; t < TILES.length; t++) {
+      if (!used[t]) order.push(t);
+    }
+    var enabled = [];
+    var anyOn = false;
+    for (var e = 0; e < TILES.length; e++) {
+      var on = Array.isArray(src.enabled) && typeof src.enabled[e] !== 'undefined' ? !!src.enabled[e] : true;
+      enabled.push(on);
+      if (on) anyOn = true;
+    }
+    if (!anyOn) enabled[0] = true;
+    var q = Array.isArray(src.quickMinutes) ? src.quickMinutes : def.quickMinutes;
+    var c = clampInt(src.splashColor, 0, 0xFFFFFF, 0);
+    var qc = 0;
+    for (var sh = 0; sh <= 16; sh += 8) {
+      qc |= (Math.floor((((c >> sh) & 255) + 42) / 85) * 85) << sh;
+    }
+    return {
+      order: order,
+      enabled: enabled,
+      lingerTenths: clampInt(src.lingerTenths, 5, 50, def.lingerTenths),
+      quickMinutes: [
+        clampInt(q[0], 1, 60, def.quickMinutes[0]),
+        clampInt(q[1], 1, 60, def.quickMinutes[1]),
+        clampInt(q[2], 1, 60, def.quickMinutes[2])
+      ],
+      vibration: clampInt(src.vibration, 0, 4, def.vibration),
+      splashColor: qc,
+      pomoWork: clampInt(src.pomoWork, 5, 90, def.pomoWork),
+      pomoBreak: clampInt(src.pomoBreak, 1, 30, def.pomoBreak),
+      pomoLongBreak: clampInt(src.pomoLongBreak, 5, 60, def.pomoLongBreak),
+      pomoRounds: clampInt(src.pomoRounds, 2, 8, def.pomoRounds),
+      speakerChime: typeof src.speakerChime === 'undefined' ? def.speakerChime : !!src.speakerChime,
+      speakerVolume: clampInt(src.speakerVolume, 10, 100, def.speakerVolume),
+      touchEnabled: typeof src.touchEnabled === 'undefined' ? def.touchEnabled : !!src.touchEnabled,
+      metroBpm: clampInt(src.metroBpm, 30, 240, def.metroBpm),
+      metroMode: clampInt(src.metroMode, 0, 2, def.metroMode),
+      backMode: (function() {
+        var bm = parseInt(src.backMode, 10);
+        return isFinite(bm) && bm >= 0 && bm <= 2 ? bm : def.backMode;
+      })(),
+      intervalWorkSec: clampInt(src.intervalWorkSec, 5, 300, def.intervalWorkSec),
+      intervalRestSec: clampInt(src.intervalRestSec, 5, 180, def.intervalRestSec),
+      intervalRounds: clampInt(src.intervalRounds, 2, 20, def.intervalRounds),
+      tipDefaultPct: clampInt(src.tipDefaultPct, 0, 30, def.tipDefaultPct),
+      wcCities: [0, 1, 2].map(function(idx) {
+        var c = Array.isArray(src.wcCities) && src.wcCities[idx] ? src.wcCities[idx] : {};
+        var lbl = String(c.label || '').toUpperCase().replace(/[^A-Z0-9 \-.]/g, '').replace(/\s+/g, ' ').trim().slice(0, 9);
+        return {
+          label: lbl || DEFAULT_WC_CITIES[idx].label,
+          offsetMin: clampInt(c.offsetMin, -720, 840, DEFAULT_WC_CITIES[idx].offsetMin)
+        };
+      })
+    };
+  }
+
+  var state = defaultState();
+  var liveStatus = null;
+  var previewCursor = 0;
+  var dirty = false;
+  var pkjsTarget = null;
+  var resetTimer = null;
+
+  var statusPill = document.getElementById('statusPill');
+  var watchLcd = document.getElementById('watchLcd');
+  var watchIcon = document.getElementById('watchIcon');
+  var watchLabel = document.getElementById('watchLabel');
+  var previewTitle = document.getElementById('previewTitle');
+  var previewMeta = document.getElementById('previewMeta');
+  var previewStrip = document.getElementById('previewStrip');
+  var utilityList = document.getElementById('utilityList');
+  var activeCountMeta = document.getElementById('activeCountMeta');
+  var listNote = document.getElementById('listNote');
+
+  var backModeHint = document.getElementById('backModeHint');
+  var lingerSlider = document.getElementById('lingerSlider');
+  var lingerReadout = document.getElementById('lingerReadout');
+  var colorBadge = document.getElementById('colorBadge');
+  var quickSwatches = document.getElementById('quickSwatches');
+  var gcolorGrid = document.getElementById('gcolorGrid');
+  var touchToggle = document.getElementById('touchToggle');
+
+  var timerCard = document.getElementById('timerCard');
+  var timerBody = document.getElementById('timerBody');
+  var pomoCard = document.getElementById('pomoCard');
+  var pomoBody = document.getElementById('pomoBody');
+  var pomoRoundsMeta = document.getElementById('pomoRoundsMeta');
+  var intervalBody = document.getElementById('intervalBody');
+  var intervalRoundsMeta = document.getElementById('intervalRoundsMeta');
+  var tipBody = document.getElementById('tipBody');
+  var tipDefaultMeta = document.getElementById('tipDefaultMeta');
+  var wcBody = document.getElementById('wcBody');
+  var alertsCard = document.getElementById('alertsCard');
+  var chimeToggle = document.getElementById('chimeToggle');
+  var chimeDrawer = document.getElementById('chimeDrawer');
+  var volSlider = document.getElementById('volSlider');
+  var volReadout = document.getElementById('volReadout');
+
+  var phoneStatusSub = document.getElementById('phoneStatusSub');
+  var phoneStatusBadge = document.getElementById('phoneStatusBadge');
+  var metroBpmVal = document.getElementById('metroBpmVal');
+
+  var jsonDrawer = document.getElementById('jsonDrawer');
+  var jsonArea = document.getElementById('jsonArea');
+  var jsonNote = document.getElementById('jsonNote');
+  var resetBtn = document.getElementById('resetBtn');
+  var saveBtn = document.getElementById('saveBtn');
+
+  function intToHex(n) {
+    var h = (parseInt(n, 10) || 0).toString(16).toUpperCase();
+    while (h.length < 6) h = '0' + h;
+    return '#' + h;
+  }
+
+  function usesWhiteInk(rgb) {
+    var linear = [0, 9084, 40198, 100000];
+    var r = Math.min(3, Math.floor(((rgb >> 16) & 255) / 85));
+    var g = Math.min(3, Math.floor(((rgb >> 8) & 255) / 85));
+    var b = Math.min(3, Math.floor((rgb & 255) / 85));
+    var lum = 2126 * linear[r] + 7152 * linear[g] + 722 * linear[b];
+    return lum <= 179130000;
+  }
+
+  function showStatus(text, cls) {
+    statusPill.classList.remove('is-dirty', 'is-saved', 'is-warn');
+    if (!text) {
+      statusPill.hidden = true;
+      statusPill.textContent = '';
+      return;
+    }
+    statusPill.textContent = text;
+    if (cls) statusPill.classList.add(cls);
+    statusPill.hidden = false;
+  }
+
+  function setDirty(flag) {
+    dirty = !!flag;
+    if (dirty) showStatus('Unsaved', 'is-dirty');
+    else showStatus('', '');
+  }
+
+  function watchIconSvg(tileId, ink) {
+    var s = '<svg width="32" height="32" viewBox="-42 -42 84 84" xmlns="http://www.w3.org/2000/svg">';
+    if (tileId === 1) {
+      return s + '<polygon points="-20,-18 20,-18 12,-2 9,28 -9,28 -12,-2" fill="' + ink + '"/>' +
+        '<line x1="-24" y1="-26" x2="-30" y2="-33" stroke="' + ink + '" stroke-width="4" stroke-linecap="round"/>' +
+        '<line x1="0" y1="-29" x2="0" y2="-38" stroke="' + ink + '" stroke-width="4" stroke-linecap="round"/>' +
+        '<line x1="24" y1="-26" x2="30" y2="-33" stroke="' + ink + '" stroke-width="4" stroke-linecap="round"/></svg>';
+    }
+    if (tileId === 2) {
+      return s + '<rect x="-8" y="-36" width="16" height="6" fill="' + ink + '"/>' +
+        '<circle cx="0" cy="2" r="25" fill="none" stroke="' + ink + '" stroke-width="6"/>' +
+        '<line x1="0" y1="2" x2="12" y2="-10" stroke="' + ink + '" stroke-width="5"/>' +
+        '<line x1="20" y1="-24" x2="27" y2="-17" stroke="' + ink + '" stroke-width="5"/></svg>';
+    }
+    if (tileId === 3) {
+      return s + '<line x1="-22" y1="-22" x2="-22" y2="22" stroke="' + ink + '" stroke-width="5"/>' +
+        '<line x1="-7" y1="-22" x2="-7" y2="22" stroke="' + ink + '" stroke-width="5"/>' +
+        '<line x1="7" y1="-22" x2="7" y2="22" stroke="' + ink + '" stroke-width="5"/>' +
+        '<line x1="22" y1="-22" x2="22" y2="22" stroke="' + ink + '" stroke-width="5"/>' +
+        '<line x1="-28" y1="14" x2="28" y2="-14" stroke="' + ink + '" stroke-width="5"/></svg>';
+    }
+    if (tileId === 4) {
+      return s + '<circle cx="0" cy="5" r="24" fill="none" stroke="' + ink + '" stroke-width="6"/>' +
+        '<line x1="0" y1="-19" x2="0" y2="-32" stroke="' + ink + '" stroke-width="5"/>' +
+        '<line x1="-12" y1="-27" x2="0" y2="-20" stroke="' + ink + '" stroke-width="4"/>' +
+        '<line x1="12" y1="-27" x2="0" y2="-20" stroke="' + ink + '" stroke-width="4"/></svg>';
+    }
+    if (tileId === 5) {
+      return s + '<rect x="-24" y="-24" width="48" height="48" rx="6" fill="none" stroke="' + ink + '" stroke-width="5"/>' +
+        '<circle cx="-11" cy="-11" r="4" fill="' + ink + '"/><circle cx="11" cy="-11" r="4" fill="' + ink + '"/>' +
+        '<circle cx="0" cy="0" r="4" fill="' + ink + '"/><circle cx="-11" cy="11" r="4" fill="' + ink + '"/>' +
+        '<circle cx="11" cy="11" r="4" fill="' + ink + '"/></svg>';
+    }
+    if (tileId === 6) {
+      return s + '<circle cx="0" cy="0" r="27" fill="none" stroke="' + ink + '" stroke-width="5"/>' +
+        '<line x1="-12" y1="12" x2="12" y2="-12" stroke="' + ink + '" stroke-width="5"/>' +
+        '<circle cx="0" cy="0" r="4" fill="' + ink + '"/></svg>';
+    }
+    if (tileId === 7) {
+      return s + '<rect x="-17" y="-25" width="34" height="52" rx="4" fill="none" stroke="' + ink + '" stroke-width="5"/>' +
+        '<rect x="-6" y="-19" width="12" height="4" fill="' + ink + '"/>' +
+        '<circle cx="0" cy="18" r="3.5" fill="' + ink + '"/>' +
+        '<line x1="-26" y1="-12" x2="-32" y2="-18" stroke="' + ink + '" stroke-width="4"/>' +
+        '<line x1="26" y1="-12" x2="32" y2="-18" stroke="' + ink + '" stroke-width="4"/></svg>';
+    }
+    if (tileId === 8) {
+      return s + '<polygon points="0,-30 25,26 -25,26" fill="none" stroke="' + ink + '" stroke-width="5" stroke-linejoin="round"/>' +
+        '<line x1="0" y1="18" x2="17" y2="-20" stroke="' + ink + '" stroke-width="5"/>' +
+        '<rect x="9" y="-16" width="10" height="10" fill="' + ink + '"/></svg>';
+    }
+    if (tileId === 9) {
+      return s + '<path d="M-29,-13 A32,32 0 0,1 27,-16" fill="none" stroke="' + ink + '" stroke-width="4.5"/>' +
+        '<polygon points="31,-8 22,-16 32,-20" fill="' + ink + '"/>' +
+        '<path d="M29,13 A32,32 0 0,1 -27,16" fill="none" stroke="' + ink + '" stroke-width="4.5"/>' +
+        '<polygon points="-31,8 -22,16 -32,20" fill="' + ink + '"/>' +
+        '<circle cx="0" cy="-4" r="3.8" fill="' + ink + '"/>' +
+        '<rect x="-4" y="1" width="8" height="9" rx="2" fill="' + ink + '"/>' +
+        '<path d="M-2,9 L-8,14 L-7,20 M2,9 L8,14 L7,20 M-4,2 L-10,-7 L-10,-16 M4,2 L10,-7 L10,-16" fill="none" stroke="' + ink + '" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>' +
+        '<line x1="-18" y1="-16" x2="18" y2="-16" stroke="' + ink + '" stroke-width="2.6"/>' +
+        '<rect x="-16" y="-21" width="4" height="10" fill="' + ink + '"/><rect x="12" y="-21" width="4" height="10" fill="' + ink + '"/></svg>';
+    }
+    if (tileId === 10) {
+      return s + '<polygon points="-20,-27 20,-27 20,26 12,19 4,26 -4,19 -12,26 -20,19" fill="none" stroke="' + ink + '" stroke-width="4.5" stroke-linejoin="miter"/>' +
+        '<line x1="-9" y1="8" x2="9" y2="-12" stroke="' + ink + '" stroke-width="4.5" stroke-linecap="square"/>' +
+        '<circle cx="-8" cy="-10" r="4" fill="' + ink + '"/><circle cx="8" cy="4" r="4" fill="' + ink + '"/></svg>';
+    }
+    if (tileId === 11) {
+      return s + '<circle cx="0" cy="0" r="27" fill="none" stroke="' + ink + '" stroke-width="5"/>' +
+        '<line x1="-26" y1="0" x2="26" y2="0" stroke="' + ink + '" stroke-width="3.5"/>' +
+        '<line x1="-22" y1="-13" x2="22" y2="-13" stroke="' + ink + '" stroke-width="3"/>' +
+        '<line x1="-22" y1="13" x2="22" y2="13" stroke="' + ink + '" stroke-width="3"/>' +
+        '<ellipse cx="0" cy="0" rx="12" ry="27" fill="none" stroke="' + ink + '" stroke-width="3.5"/></svg>';
+    }
+    return s + '<rect x="-8" y="-36" width="16" height="6" fill="' + ink + '"/>' +
+      '<circle cx="0" cy="2" r="25" fill="none" stroke="' + ink + '" stroke-width="6"/>' +
+      '<line x1="0" y1="-14" x2="0" y2="3" stroke="' + ink + '" stroke-width="5"/>' +
+      '<line x1="0" y1="3" x2="13" y2="9" stroke="' + ink + '" stroke-width="5"/></svg>';
+  }
+
+  function enabledOrder() {
+    return state.order.filter(function(id) { return !!state.enabled[id]; });
+  }
+
+  function renderPreview() {
+    var active = enabledOrder();
+    if (!active.length) active = [0];
+    if (previewCursor >= active.length) previewCursor = 0;
+    var shownId = active[previewCursor];
+    var tile = TILES[shownId];
+    var firstTile = TILES[active[0]];
+    var ink = usesWhiteInk(state.splashColor) ? '#FFFFFF' : '#000000';
+
+    watchLcd.style.backgroundColor = intToHex(state.splashColor);
+    watchIcon.innerHTML = watchIconSvg(shownId, ink);
+    watchLabel.style.color = ink;
+    watchLabel.textContent = tile.short.toUpperCase();
+
+    previewTitle.textContent = previewCursor === 0
+      ? 'Opens on ' + firstTile.name
+      : firstTile.name + ' first · previewing ' + tile.name;
+    previewMeta.textContent = 'Auto-opens in ' + (state.lingerTenths / 10).toFixed(1) + 's · ' + active.length + ' enabled';
+
+    previewStrip.innerHTML = '';
+    var showLimit = Math.min(active.length, 4);
+    var names = [];
+    for (var i = 0; i < showLimit; i++) names.push(TILES[active[i]].short);
+    var orderLine = names.join(' → ');
+    if (active.length > showLimit) orderLine += ' +' + (active.length - showLimit) + ' more';
+    previewStrip.textContent = orderLine;
+  }
+
+  // Drag-and-drop state
+  var drag = null;
+  function startDrag(rowEl, startIdx, clientY) {
+    var rows = utilityList.querySelectorAll('.pbl-list-item');
+    if (rows.length < 2) return;
+    var r0 = rows[0].getBoundingClientRect();
+    var r1 = rows[1].getBoundingClientRect();
+    var stride = r1.top - r0.top;
+    if (stride <= 0) stride = r0.height + 7;
+    drag = { row: rowEl, rows: rows, startIdx: startIdx, targetIdx: startIdx, startY: clientY, stride: stride };
+    rowEl.classList.add('is-dragging');
+    for (var i = 0; i < rows.length; i++) {
+      if (i !== startIdx) rows[i].style.transition = 'transform 130ms ease';
+    }
+  }
+
+  function moveDrag(clientY) {
+    if (!drag) return;
+    var maxIdx = state.order.length - 1;
+    var dy = clientY - drag.startY;
+    var minDy = -drag.startIdx * drag.stride - 10;
+    var maxDy = (maxIdx - drag.startIdx) * drag.stride + 10;
+    if (dy < minDy) dy = minDy;
+    if (dy > maxDy) dy = maxDy;
+    drag.row.style.transform = 'translate3d(0,' + dy + 'px,0) scale(1.015)';
+
+    var nextIdx = Math.round(drag.startIdx + dy / drag.stride);
+    if (nextIdx < 0) nextIdx = 0;
+    if (nextIdx > maxIdx) nextIdx = maxIdx;
+    if (nextIdx !== drag.targetIdx) {
+      drag.targetIdx = nextIdx;
+      for (var i = 0; i < drag.rows.length; i++) {
+        if (i === drag.startIdx) continue;
+        var shift = 0;
+        if (drag.startIdx < nextIdx && i > drag.startIdx && i <= nextIdx) shift = -drag.stride;
+        else if (drag.startIdx > nextIdx && i >= nextIdx && i < drag.startIdx) shift = drag.stride;
+        drag.rows[i].style.transform = shift ? 'translate3d(0,' + shift + 'px,0)' : '';
+      }
+    }
+  }
+
+  function endDrag(commit) {
+    if (!drag) return;
+    var d = drag;
+    drag = null;
+    d.row.classList.remove('is-dragging');
+    for (var i = 0; i < d.rows.length; i++) {
+      d.rows[i].style.transform = '';
+      d.rows[i].style.transition = '';
+    }
+    if (commit && d.targetIdx !== d.startIdx) {
+      var moved = state.order.splice(d.startIdx, 1)[0];
+      state.order.splice(d.targetIdx, 0, moved);
+      previewCursor = 0;
+      setDirty(true);
+      renderList();
+      renderPreview();
+    }
+  }
+
+  document.addEventListener('touchmove', function(e) {
+    if (!drag || !e.touches || !e.touches.length) return;
+    e.preventDefault();
+    moveDrag(e.touches[0].clientY);
+  }, { passive: false });
+  document.addEventListener('touchend', function() { endDrag(true); });
+  document.addEventListener('touchcancel', function() { endDrag(false); });
+  document.addEventListener('mousemove', function(e) { if (drag) moveDrag(e.clientY); });
+  document.addEventListener('mouseup', function() { endDrag(true); });
+
+  function renderList() {
+    utilityList.innerHTML = '';
+    var enabledCount = state.enabled.filter(Boolean).length;
+    activeCountMeta.textContent = enabledCount + ' of ' + TILES.length + ' on';
+    listNote.textContent = enabledCount <= 1 ? 'At least one utility must stay enabled.' : '';
+
+    var rank = 0;
+    state.order.forEach(function(tileId, idx) {
+      var tile = TILES[tileId];
+      var isOn = !!state.enabled[tileId];
+      var locked = isOn && enabledCount <= 1;
+
+      var row = document.createElement('div');
+      row.className = 'pbl-list-item' + (isOn ? '' : ' is-off');
+
+      var handle = document.createElement('div');
+      handle.className = 'pbl-drag-handle';
+      handle.textContent = '⋮⋮';
+      handle.setAttribute('aria-label', 'Drag to reorder ' + tile.name);
+      handle.addEventListener('touchstart', function(e) {
+        if (!e.touches || !e.touches.length) return;
+        e.preventDefault();
+        startDrag(row, idx, e.touches[0].clientY);
+      }, { passive: false });
+      handle.addEventListener('mousedown', function(e) {
+        e.preventDefault();
+        startDrag(row, idx, e.clientY);
+      });
+
+      var dot = document.createElement('span');
+      dot.className = 'pbl-dot';
+      dot.style.background = tile.color;
+
+      var txt = document.createElement('div');
+      txt.className = 'pbl-item-text';
+      var nm = document.createElement('div');
+      nm.className = 'pbl-item-name';
+      nm.textContent = tile.name;
+      var sub = document.createElement('div');
+      sub.className = 'pbl-item-sub';
+      sub.textContent = tile.sub;
+      txt.appendChild(nm);
+      txt.appendChild(sub);
+
+      var nudge = document.createElement('div');
+      nudge.className = 'pbl-nudge-pair';
+      var upBtn = document.createElement('button');
+      upBtn.type = 'button';
+      upBtn.className = 'pbl-nudge-btn';
+      upBtn.textContent = '▲';
+      upBtn.setAttribute('aria-label', 'Move ' + tile.name + ' up');
+      upBtn.disabled = idx === 0;
+      upBtn.addEventListener('click', function() {
+        if (idx === 0) return;
+        var tmp = state.order[idx - 1];
+        state.order[idx - 1] = state.order[idx];
+        state.order[idx] = tmp;
+        previewCursor = 0;
+        setDirty(true);
+        renderList();
+        renderPreview();
+      });
+      var dnBtn = document.createElement('button');
+      dnBtn.type = 'button';
+      dnBtn.className = 'pbl-nudge-btn';
+      dnBtn.textContent = '▼';
+      dnBtn.setAttribute('aria-label', 'Move ' + tile.name + ' down');
+      dnBtn.disabled = idx === state.order.length - 1;
+      dnBtn.addEventListener('click', function() {
+        if (idx >= state.order.length - 1) return;
+        var tmp = state.order[idx + 1];
+        state.order[idx + 1] = state.order[idx];
+        state.order[idx] = tmp;
+        previewCursor = 0;
+        setDirty(true);
+        renderList();
+        renderPreview();
+      });
+      nudge.appendChild(upBtn);
+      nudge.appendChild(dnBtn);
+
+      var sw = document.createElement('input');
+      sw.type = 'checkbox';
+      sw.className = 'pbl-toggle';
+      sw.checked = isOn;
+      sw.disabled = locked;
+      sw.setAttribute('aria-label', 'Enable ' + tile.name);
+      sw.addEventListener('change', function() {
+        if (locked) { sw.checked = true; return; }
+        state.enabled[tileId] = sw.checked;
+        previewCursor = 0;
+        setDirty(true);
+        renderList();
+        renderTimersTab();
+        renderPreview();
+      });
+
+      row.appendChild(handle);
+      row.appendChild(dot);
+      row.appendChild(txt);
+      row.appendChild(nudge);
+      row.appendChild(sw);
+      utilityList.appendChild(row);
+    });
+  }
+
+  function renderLookTab() {
+    document.querySelectorAll('#backModeSeg button').forEach(function(btn) {
+      btn.classList.toggle('is-active', parseInt(btn.getAttribute('data-back'), 10) === state.backMode);
+    });
+    backModeHint.textContent = BACK_MODE_HINTS[state.backMode] || BACK_MODE_HINTS[0];
+
+    lingerSlider.value = String(state.lingerTenths);
+    lingerReadout.textContent = (state.lingerTenths / 10).toFixed(1) + 's';
+    var chips = document.querySelectorAll('#lingerChips .pbl-chip');
+    chips.forEach(function(btn) {
+      var v = parseInt(btn.getAttribute('data-linger'), 10);
+      btn.classList.toggle('is-active', v === state.lingerTenths);
+    });
+
+    var inkTxt = usesWhiteInk(state.splashColor) ? 'White text' : 'Black text';
+    colorBadge.textContent = intToHex(state.splashColor) + ' · ' + inkTxt;
+
+    quickSwatches.innerHTML = '';
+    FAVORITE_COLORS.forEach(function(c) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'pbl-swatch' + (state.splashColor === c.num ? ' is-active' : '');
+      b.style.background = intToHex(c.num);
+      b.title = c.name + ' (' + intToHex(c.num) + ')';
+      b.addEventListener('click', function() {
+        state.splashColor = c.num;
+        setDirty(true);
+        renderLookTab();
+        renderPreview();
+      });
+      quickSwatches.appendChild(b);
+    });
+
+    var gridBtn = document.createElement('button');
+    gridBtn.type = 'button';
+    gridBtn.className = 'pbl-chip' + (!gcolorGrid.hidden ? ' is-active' : '');
+    gridBtn.style.marginLeft = 'auto';
+    gridBtn.style.minHeight = '30px';
+    gridBtn.textContent = gcolorGrid.hidden ? '64 Grid ▾' : '64 Grid ▴';
+    gridBtn.addEventListener('click', function() {
+      gcolorGrid.hidden = !gcolorGrid.hidden;
+      renderLookTab();
+    });
+    quickSwatches.appendChild(gridBtn);
+
+    if (!gcolorGrid.childElementCount) {
+      ALL_64_COLORS.forEach(function(num) {
+        var cell = document.createElement('button');
+        cell.type = 'button';
+        cell.className = 'pbl-gcolor-cell';
+        cell.style.background = intToHex(num);
+        cell.setAttribute('data-color', String(num));
+        cell.title = intToHex(num);
+        cell.addEventListener('click', function() {
+          state.splashColor = num;
+          setDirty(true);
+          renderLookTab();
+          renderPreview();
+        });
+        gcolorGrid.appendChild(cell);
+      });
+    }
+    var cells = gcolorGrid.querySelectorAll('.pbl-gcolor-cell');
+    cells.forEach(function(cell) {
+      var n = parseInt(cell.getAttribute('data-color'), 10);
+      cell.classList.toggle('is-active', n === state.splashColor);
+    });
+
+    touchToggle.checked = !!state.touchEnabled;
+  }
+
+  function makeStepper(label, getVal, setVal, min, max, onChange, stepSize) {
+    var inc = stepSize || 1;
+    var box = document.createElement('div');
+    box.className = 'pbl-step-box';
+    var lbl = document.createElement('div');
+    lbl.className = 'pbl-step-lbl';
+    lbl.textContent = label;
+    var ctrl = document.createElement('div');
+    ctrl.className = 'pbl-step-ctrl';
+    var minus = document.createElement('button');
+    minus.type = 'button';
+    minus.className = 'pbl-step-btn';
+    minus.textContent = '−';
+    var valEl = document.createElement('span');
+    valEl.className = 'pbl-step-val';
+    valEl.textContent = String(getVal());
+    var plus = document.createElement('button');
+    plus.type = 'button';
+    plus.className = 'pbl-step-btn';
+    plus.textContent = '+';
+
+    function step(d) {
+      var next = Math.max(min, Math.min(max, getVal() + d));
+      if (next === getVal()) return;
+      setVal(next);
+      valEl.textContent = String(next);
+      setDirty(true);
+      if (onChange) onChange();
+    }
+    minus.addEventListener('click', function() { step(-inc); });
+    plus.addEventListener('click', function() { step(inc); });
+
+    ctrl.appendChild(minus);
+    ctrl.appendChild(valEl);
+    ctrl.appendChild(plus);
+    box.appendChild(lbl);
+    box.appendChild(ctrl);
+    return box;
+  }
+
+  function renderTimersTab() {
+    var timerOn = !!state.enabled[0];
+    var pomoOn = !!state.enabled[4];
+    var diceOn = !!state.enabled[5];
+    var intervalOn = !!state.enabled[9];
+    var tipOn = !!state.enabled[10];
+    var wcOn = !!state.enabled[11];
+
+    timerBody.innerHTML = '';
+    if (timerOn) {
+      var tg = document.createElement('div');
+      tg.className = 'pbl-step-grid-3';
+      for (var i = 0; i < 3; i++) {
+        (function(idx) {
+          tg.appendChild(makeStepper('Preset ' + (idx + 1), function() { return state.quickMinutes[idx]; },
+            function(v) { state.quickMinutes[idx] = v; }, 1, 60, renderTimersTab));
+        })(i);
+      }
+      timerBody.appendChild(tg);
+      var tc = document.createElement('div');
+      tc.className = 'pbl-chips';
+      [
+        { label: '1 · 3 · 5m', vals: [1, 3, 5] },
+        { label: '5 · 10 · 15m', vals: [5, 10, 15] },
+        { label: '10 · 20 · 30m', vals: [10, 20, 30] }
+      ].forEach(function(combo) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        var match = state.quickMinutes[0] === combo.vals[0] &&
+                    state.quickMinutes[1] === combo.vals[1] &&
+                    state.quickMinutes[2] === combo.vals[2];
+        b.className = 'pbl-chip' + (match ? ' is-active' : '');
+        b.textContent = combo.label;
+        b.addEventListener('click', function() {
+          state.quickMinutes = combo.vals.slice();
+          setDirty(true);
+          renderTimersTab();
+        });
+        tc.appendChild(b);
+      });
+      timerBody.appendChild(tc);
+    } else {
+      var tm = document.createElement('div');
+      tm.className = 'pbl-muted-box';
+      tm.textContent = 'Timer is hidden — enable it in Carousel to edit presets.';
+      timerBody.appendChild(tm);
+    }
+
+    pomoRoundsMeta.textContent = state.pomoRounds + ' rounds';
+    pomoBody.innerHTML = '';
+    if (pomoOn) {
+      var pg = document.createElement('div');
+      pg.className = 'pbl-step-grid-2';
+      pg.appendChild(makeStepper('Focus (min)', function() { return state.pomoWork; }, function(v) { state.pomoWork = v; }, 5, 90, renderTimersTab));
+      pg.appendChild(makeStepper('Short Break', function() { return state.pomoBreak; }, function(v) { state.pomoBreak = v; }, 1, 30, renderTimersTab));
+      pg.appendChild(makeStepper('Long Break', function() { return state.pomoLongBreak; }, function(v) { state.pomoLongBreak = v; }, 5, 60, renderTimersTab));
+      pg.appendChild(makeStepper('Rounds', function() { return state.pomoRounds; }, function(v) { state.pomoRounds = v; }, 2, 8, renderTimersTab));
+      pomoBody.appendChild(pg);
+      var pc = document.createElement('div');
+      pc.className = 'pbl-chips';
+      [
+        { label: 'Classic 25/5', vals: [25, 5, 15, 4] },
+        { label: 'Deep 50/10', vals: [50, 10, 20, 3] },
+        { label: 'Sprint 15/3', vals: [15, 3, 10, 4] }
+      ].forEach(function(combo) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        var match = state.pomoWork === combo.vals[0] && state.pomoBreak === combo.vals[1] &&
+                    state.pomoLongBreak === combo.vals[2] && state.pomoRounds === combo.vals[3];
+        b.className = 'pbl-chip' + (match ? ' is-active' : '');
+        b.textContent = combo.label;
+        b.addEventListener('click', function() {
+          state.pomoWork = combo.vals[0];
+          state.pomoBreak = combo.vals[1];
+          state.pomoLongBreak = combo.vals[2];
+          state.pomoRounds = combo.vals[3];
+          setDirty(true);
+          renderTimersTab();
+        });
+        pc.appendChild(b);
+      });
+      pomoBody.appendChild(pc);
+    } else {
+      var pm = document.createElement('div');
+      pm.className = 'pbl-muted-box';
+      pm.textContent = 'Pomodoro is hidden — enable it in Carousel to edit intervals.';
+      pomoBody.appendChild(pm);
+    }
+
+    intervalRoundsMeta.textContent = state.intervalRounds + ' rounds';
+    intervalBody.innerHTML = '';
+    if (intervalOn) {
+      var ig = document.createElement('div');
+      ig.className = 'pbl-step-grid-3';
+      ig.appendChild(makeStepper('Work (s)', function() { return state.intervalWorkSec; }, function(v) { state.intervalWorkSec = v; }, 5, 300, renderTimersTab, 5));
+      ig.appendChild(makeStepper('Rest (s)', function() { return state.intervalRestSec; }, function(v) { state.intervalRestSec = v; }, 5, 180, renderTimersTab, 5));
+      ig.appendChild(makeStepper('Rounds', function() { return state.intervalRounds; }, function(v) { state.intervalRounds = v; }, 2, 20, renderTimersTab, 1));
+      intervalBody.appendChild(ig);
+      var ic = document.createElement('div');
+      ic.className = 'pbl-chips';
+      [
+        { label: 'Tabata 20/10', vals: [20, 10, 8] },
+        { label: 'HIIT 30/15', vals: [30, 15, 6] },
+        { label: 'Circuit 45/15', vals: [45, 15, 6] }
+      ].forEach(function(combo) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        var match = state.intervalWorkSec === combo.vals[0] &&
+                    state.intervalRestSec === combo.vals[1] &&
+                    state.intervalRounds === combo.vals[2];
+        b.className = 'pbl-chip' + (match ? ' is-active' : '');
+        b.textContent = combo.label;
+        b.addEventListener('click', function() {
+          state.intervalWorkSec = combo.vals[0];
+          state.intervalRestSec = combo.vals[1];
+          state.intervalRounds = combo.vals[2];
+          setDirty(true);
+          renderTimersTab();
+        });
+        ic.appendChild(b);
+      });
+      intervalBody.appendChild(ic);
+    } else {
+      var im = document.createElement('div');
+      im.className = 'pbl-muted-box';
+      im.textContent = 'Interval is hidden — enable it in Carousel to edit rounds.';
+      intervalBody.appendChild(im);
+    }
+
+    tipDefaultMeta.textContent = state.tipDefaultPct + '% default';
+    tipBody.innerHTML = '';
+    if (tipOn) {
+      var tRow = document.createElement('div');
+      tRow.className = 'pbl-row';
+      tRow.style.borderTop = 'none';
+      tRow.style.paddingTop = '0';
+      var tInfo = document.createElement('div');
+      tInfo.innerHTML = '<div class="pbl-label">Default Tip %</div><div class="pbl-hint">0–30% starting rate</div>';
+      var tCtrl = document.createElement('div');
+      tCtrl.className = 'pbl-step-ctrl';
+      tCtrl.style.width = '112px';
+      var tMinus = document.createElement('button');
+      tMinus.type = 'button'; tMinus.className = 'pbl-step-btn'; tMinus.textContent = '−';
+      var tVal = document.createElement('span');
+      tVal.className = 'pbl-step-val'; tVal.textContent = state.tipDefaultPct + '%';
+      var tPlus = document.createElement('button');
+      tPlus.type = 'button'; tPlus.className = 'pbl-step-btn'; tPlus.textContent = '+';
+      tMinus.addEventListener('click', function() {
+        state.tipDefaultPct = Math.max(0, state.tipDefaultPct - 1);
+        setDirty(true); renderTimersTab();
+      });
+      tPlus.addEventListener('click', function() {
+        state.tipDefaultPct = Math.min(30, state.tipDefaultPct + 1);
+        setDirty(true); renderTimersTab();
+      });
+      tCtrl.appendChild(tMinus); tCtrl.appendChild(tVal); tCtrl.appendChild(tPlus);
+      tRow.appendChild(tInfo); tRow.appendChild(tCtrl);
+      tipBody.appendChild(tRow);
+      var tipChips = document.createElement('div');
+      tipChips.className = 'pbl-chips';
+      [0, 10, 12, 15, 18, 20].forEach(function(pct) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'pbl-chip' + (state.tipDefaultPct === pct ? ' is-active' : '');
+        b.textContent = pct + '%';
+        b.addEventListener('click', function() {
+          state.tipDefaultPct = pct;
+          setDirty(true); renderTimersTab();
+        });
+        tipChips.appendChild(b);
+      });
+      tipBody.appendChild(tipChips);
+    } else {
+      var tipM = document.createElement('div');
+      tipM.className = 'pbl-muted-box';
+      tipM.textContent = 'Tip & Split is hidden — enable it in Carousel to edit default tip.';
+      tipBody.appendChild(tipM);
+    }
+
+    wcBody.innerHTML = '';
+    if (wcOn) {
+      state.wcCities.forEach(function(city, idx) {
+        var wr = document.createElement('div');
+        wr.className = 'pbl-wc-row';
+        var inp = document.createElement('input');
+        inp.type = 'text';
+        inp.className = 'pbl-input';
+        inp.maxLength = 9;
+        inp.value = city.label;
+        inp.placeholder = DEFAULT_WC_CITIES[idx].label;
+        inp.setAttribute('aria-label', 'City ' + (idx + 1) + ' name');
+        inp.addEventListener('input', function() {
+          var clean = inp.value.toUpperCase().replace(/[^A-Z0-9 \-.]/g, '').slice(0, 9);
+          state.wcCities[idx].label = clean || DEFAULT_WC_CITIES[idx].label;
+          setDirty(true);
+        });
+        var sel = document.createElement('select');
+        sel.className = 'pbl-select';
+        sel.setAttribute('aria-label', 'City ' + (idx + 1) + ' UTC offset');
+        WC_OFFSETS.forEach(function(pair) {
+          var opt = document.createElement('option');
+          opt.value = String(pair[0]);
+          opt.textContent = pair[1];
+          if (city.offsetMin === pair[0]) opt.selected = true;
+          sel.appendChild(opt);
+        });
+        sel.addEventListener('change', function() {
+          state.wcCities[idx].offsetMin = parseInt(sel.value, 10) || 0;
+          setDirty(true);
+        });
+        wr.appendChild(inp); wr.appendChild(sel);
+        wcBody.appendChild(wr);
+      });
+    } else {
+      var wm = document.createElement('div');
+      wm.className = 'pbl-muted-box';
+      wm.textContent = 'World Clock is hidden — enable it in Carousel to edit cities.';
+      wcBody.appendChild(wm);
+    }
+
+    alertsCard.classList.toggle('is-muted', !(timerOn || pomoOn || intervalOn || diceOn));
+    document.querySelectorAll('#vibeSeg button').forEach(function(btn) {
+      btn.classList.toggle('is-active', parseInt(btn.getAttribute('data-vibe'), 10) === state.vibration);
+    });
+    chimeToggle.checked = !!state.speakerChime;
+    chimeDrawer.hidden = !state.speakerChime;
+    volSlider.value = String(state.speakerVolume);
+    volReadout.textContent = state.speakerVolume + '%';
+  }
+
+  function renderPluginsTab() {
+    metroBpmVal.textContent = String(state.metroBpm);
+    document.querySelectorAll('#metroChips .pbl-chip').forEach(function(btn) {
+      btn.classList.toggle('is-active', parseInt(btn.getAttribute('data-bpm'), 10) === state.metroBpm);
+    });
+    document.querySelectorAll('#metroModeSeg button').forEach(function(btn) {
+      btn.classList.toggle('is-active', parseInt(btn.getAttribute('data-mode'), 10) === state.metroMode);
+    });
+
+    if (!liveStatus) {
+      phoneStatusSub.textContent = 'Open settings inside the Pebble app to check connection.';
+      phoneStatusBadge.hidden = true;
+      return;
+    }
+
+    var p = liveStatus.phone || {};
+    var battTxt = typeof p.battery === 'number' && p.battery >= 0 ? (p.battery + '%') : '--%';
+    phoneStatusSub.textContent = 'Battery ' + battTxt + (p.canRing ? ' · Ring ready' : ' · Status only');
+    if (p.status === 'active') {
+      phoneStatusBadge.hidden = true;
+    } else {
+      phoneStatusBadge.hidden = false;
+      phoneStatusBadge.textContent = (p.status || 'OFFLINE').toUpperCase();
+      phoneStatusBadge.className = 'pbl-status ' + (p.status === 'denied' ? 'is-warn' : 'is-info');
+    }
+  }
+
+  function renderAll() {
+    renderPreview();
+    renderList();
+    renderLookTab();
+    renderTimersTab();
+    renderPluginsTab();
+    if (!jsonDrawer.hidden) {
+      jsonArea.value = JSON.stringify(state, null, 2);
+    }
+  }
+
+  // Tabs switching
+  document.querySelectorAll('.pbl-tab').forEach(function(tab) {
+    tab.addEventListener('click', function() {
+      var name = tab.getAttribute('data-tab');
+      document.querySelectorAll('.pbl-tab').forEach(function(t) {
+        t.setAttribute('aria-selected', t === tab ? 'true' : 'false');
+      });
+      document.querySelectorAll('.pbl-panel').forEach(function(p) {
+        p.classList.toggle('is-active', p.getAttribute('data-panel') === name);
+      });
+    });
+  });
+
+  // Watch preview tap cycles active splash tiles
+  document.getElementById('watchPreviewBtn').addEventListener('click', function() {
+    var active = enabledOrder();
+    if (active.length > 1) previewCursor = (previewCursor + 1) % active.length;
+    renderPreview();
+  });
+
+  // Controls tab listeners
+  document.querySelectorAll('#backModeSeg button').forEach(function(btn) {
+    btn.addEventListener('click', function() {
+      state.backMode = parseInt(btn.getAttribute('data-back'), 10) || 0;
+      setDirty(true);
+      renderLookTab();
+    });
+  });
+  lingerSlider.addEventListener('input', function() {
+    state.lingerTenths = parseInt(lingerSlider.value, 10) || 15;
+    setDirty(true);
+    renderLookTab();
+    renderPreview();
+  });
+  document.querySelectorAll('#lingerChips .pbl-chip').forEach(function(btn) {
+    btn.addEventListener('click', function() {
+      state.lingerTenths = parseInt(btn.getAttribute('data-linger'), 10) || 15;
+      setDirty(true);
+      renderLookTab();
+      renderPreview();
+    });
+  });
+  touchToggle.addEventListener('change', function() {
+    state.touchEnabled = touchToggle.checked;
+    setDirty(true);
+  });
+
+  // Tools & Alerts listeners
+  document.querySelectorAll('#vibeSeg button').forEach(function(btn) {
+    btn.addEventListener('click', function() {
+      state.vibration = parseInt(btn.getAttribute('data-vibe'), 10) || 0;
+      setDirty(true);
+      renderTimersTab();
+    });
+  });
+  chimeToggle.addEventListener('change', function() {
+    state.speakerChime = chimeToggle.checked;
+    setDirty(true);
+    renderTimersTab();
+  });
+  volSlider.addEventListener('input', function() {
+    state.speakerVolume = parseInt(volSlider.value, 10) || 80;
+    volReadout.textContent = state.speakerVolume + '%';
+    setDirty(true);
+  });
+
+  // Metronome listeners
+  document.getElementById('metroBpmMinus').addEventListener('click', function() {
+    state.metroBpm = Math.max(30, state.metroBpm - 5);
+    setDirty(true);
+    renderPluginsTab();
+  });
+  document.getElementById('metroBpmPlus').addEventListener('click', function() {
+    state.metroBpm = Math.min(240, state.metroBpm + 5);
+    setDirty(true);
+    renderPluginsTab();
+  });
+  document.querySelectorAll('#metroChips .pbl-chip').forEach(function(btn) {
+    btn.addEventListener('click', function() {
+      state.metroBpm = parseInt(btn.getAttribute('data-bpm'), 10) || 120;
+      setDirty(true);
+      renderPluginsTab();
+    });
+  });
+  document.querySelectorAll('#metroModeSeg button').forEach(function(btn) {
+    btn.addEventListener('click', function() {
+      state.metroMode = parseInt(btn.getAttribute('data-mode'), 10) || 0;
+      setDirty(true);
+      renderPluginsTab();
+    });
+  });
+
+  // JSON Backup
+  document.getElementById('toggleJsonBtn').addEventListener('click', function() {
+    jsonDrawer.hidden = !jsonDrawer.hidden;
+    if (!jsonDrawer.hidden) {
+      jsonArea.value = JSON.stringify(state, null, 2);
+      jsonNote.textContent = '';
+    }
+  });
+  document.getElementById('copyJsonBtn').addEventListener('click', function() {
+    jsonArea.value = JSON.stringify(state, null, 2);
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(jsonArea.value).then(function() {
+        jsonNote.textContent = 'Copied to clipboard.';
+      }, function() {
+        jsonArea.select();
+        jsonNote.textContent = 'Selected — copy manually.';
+      });
+    } else {
+      jsonArea.select();
+      jsonNote.textContent = 'Selected — copy manually.';
+    }
+  });
+  document.getElementById('applyJsonBtn').addEventListener('click', function() {
+    try {
+      var parsed = JSON.parse(jsonArea.value);
+      if (!parsed || typeof parsed !== 'object') throw new Error('Expected a JSON object');
+      state = sanitizeClientState(parsed);
+      previewCursor = 0;
+      setDirty(true);
+      renderAll();
+      jsonNote.textContent = 'Imported. Tap Save to Watch to apply.';
+    } catch (e) {
+      jsonNote.textContent = 'Invalid JSON: ' + e.message;
+    }
+  });
+
+  // Live PKJS messaging
+  function sendToPkjs(payload) {
+    if (typeof Pebble !== 'undefined' && typeof Pebble.sendMessage === 'function' && pkjsTarget) {
+      return Pebble.sendMessage(pkjsTarget, payload);
+    }
+    return Promise.resolve({ ok: true, settings: state, status: liveStatus });
+  }
+
+  document.getElementById('refreshBtn').addEventListener('click', function() {
+    showStatus('Refreshing…', '');
+    sendToPkjs({ type: 'refresh' }).then(function(res) {
+      if (res && res.status) liveStatus = res.status;
+      setDirty(dirty);
+      renderPluginsTab();
+    });
+  });
+
+  resetBtn.addEventListener('click', function() {
+    if (!resetBtn.classList.contains('pbl-btn-danger')) {
+      resetBtn.classList.add('pbl-btn-danger');
+      resetBtn.textContent = 'Confirm?';
+      if (resetTimer) clearTimeout(resetTimer);
+      resetTimer = setTimeout(function() {
+        resetBtn.classList.remove('pbl-btn-danger');
+        resetBtn.textContent = '↺ Reset';
+      }, 3000);
+      return;
+    }
+    if (resetTimer) clearTimeout(resetTimer);
+    resetBtn.classList.remove('pbl-btn-danger');
+    resetBtn.textContent = '↺ Reset';
+    state = defaultState();
+    previewCursor = 0;
+    sendToPkjs({ type: 'reset' }).then(function(res) {
+      if (res && res.settings) state = sanitizeClientState(res.settings);
+      if (res && res.status) liveStatus = res.status;
+      dirty = false;
+      showStatus('Reset', 'is-saved');
+      setTimeout(function() { if (!dirty) setDirty(false); }, 1400);
+      renderAll();
+    });
+  });
+
+  saveBtn.addEventListener('click', function() {
+    saveBtn.textContent = 'Saving…';
+    sendToPkjs({ type: 'save', settings: state }).then(function(res) {
+      if (res && res.settings) state = sanitizeClientState(res.settings);
+      if (res && res.status) liveStatus = res.status;
+      dirty = false;
+      showStatus('Saved', 'is-saved');
+      saveBtn.textContent = 'Saved';
+      setTimeout(function() {
+        saveBtn.textContent = 'Save to Watch';
+        if (!dirty) setDirty(false);
+      }, 1400);
+      renderAll();
+    }, function() {
+      showStatus('Save failed', 'is-warn');
+      saveBtn.textContent = 'Save to Watch';
+    });
+  });
+
+  // Hydrate via Manifest v2 configPage ready event
+  if (typeof Pebble !== 'undefined' && typeof Pebble.addEventListener === 'function') {
+    Pebble.addEventListener('ready', function(e) {
+      pkjsTarget = (e && e.target) || 'pkjs';
+      sendToPkjs({ type: 'load' }).then(function(res) {
+        if (res && res.settings) state = sanitizeClientState(res.settings);
+        if (res && res.status) liveStatus = res.status;
+        setDirty(false);
+        renderAll();
+      });
+    });
+  }
+
+  renderAll();
+})();
+</script>
+</body>
+</html>
