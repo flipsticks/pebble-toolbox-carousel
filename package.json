@@ -1,6 +1,6 @@
 {
   "name": "pebble_flip_utils",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "author": "flipsticks",
   "private": true,
   "dependencies": {},
@@ -39,6 +39,16 @@
       {
         "name": "FindMyPhone",
         "reason": "To ring your phone from the Find Phone utility",
+        "required": false
+      },
+      {
+        "name": "ReadApps",
+        "reason": "To list your installed watchapps and watchfaces in Settings",
+        "required": false
+      },
+      {
+        "name": "LaunchApps",
+        "reason": "To launch custom apps from your carousel",
         "required": false
       }
     ],
@@ -110,7 +120,12 @@
       "WcLabel3": 57,
       "WcOffset1": 58,
       "WcOffset2": 59,
-      "WcOffset3": 60
+      "WcOffset3": 60,
+      "CarouselOrder": 61,
+      "CustomAppLabels": 62,
+      "CustomAppIcons": 63,
+      "LaunchCustomApp": 64,
+      "CustomAppStatus": 65
     }
   }
 }

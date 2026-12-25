@@ -1,9 +1,14 @@
 'use strict';
 
-var SETTINGS_KEY = 'flip-utils-settings-v5';
+var SETTINGS_KEY = 'flip-utils-settings-v6';
+var LEGACY_V5_KEY = 'flip-utils-settings-v5';
 var LEGACY_V4_KEY = 'flip-utils-settings-v4';
 var LEGACY_CLAY_KEY = 'clay-settings';
 var TILE_COUNT = 12;
+var CUSTOM_APP_MAX = 8;
+var TOTAL_TILE_COUNT = TILE_COUNT + CUSTOM_APP_MAX;
+var CUSTOM_ICON_COUNT = 25;
+var SELF_APP_UUID = '3e9077f1-498c-40cf-8ce9-2d2db51121ae';
 
 var ORDER_KEYS = [
   'TileOrder1', 'TileOrder2', 'TileOrder3', 'TileOrder4', 'TileOrder5', 'TileOrder6',
@@ -23,27 +28,48 @@ var DEFAULT_WC_CITIES = [
   { label: 'NEW YORK', offsetMin: -300 }
 ];
 
+var SYSTEM_SHORTCUTS = [
+  { uuid: '2220d805-cf9a-4e12-92b9-5ca778aff6bb', name: 'Quiet Time', type: 'shortcut' },
+  { uuid: '79c76b48-6111-4e80-8deb-3119eebef33e', name: 'Timeline Future', type: 'shortcut' },
+  { uuid: 'daae3686-bff6-4ba5-921b-262f847bb6e8', name: 'Timeline Past', type: 'shortcut' },
+  { uuid: 'd0f12e6c-97eb-2287-a2f5-115dfaa1d168', name: 'Backlight', type: 'shortcut' },
+  { uuid: '88c28c12-7f81-42db-aaa6-14ccef6f27e5', name: 'Airplane Mode', type: 'shortcut' },
+  { uuid: 'd9c0d758-54bd-45b1-99ac-2a3a889350c9', name: 'Clear Notifications', type: 'shortcut' }
+];
+
 var messageQueue = [];
 var messageSending = false;
 
+var FIND_MY_PHONE_PLUGIN = '00000000-0000-0000-0001-000000000008';
+var WATCH_STATE_PLUGIN = '00000000-0000-0000-0001-000000000007';
+
 var phoneSub = null;
+var findMyPhoneSub = null;
+var watchAppsSub = null;
+
+var watchAppsState = {
+  status: 'idle',
+  apps: []
+};
 
 var phoneState = {
   status: 'connecting',
   battery: -1,
   charging: 0,
-  canRing: 0,
+  canRing: 1,
   ringing: 0,
-  ringPluginUuid: null,
-  ringStartAction: null,
-  ringStopAction: null,
-  statusText: 'CHECKING'
+  ringPluginUuid: FIND_MY_PHONE_PLUGIN,
+  ringStartAction: 'ring',
+  ringStopAction: 'stop',
+  statusText: 'RING PHONE'
 };
 
 function defaultSettings() {
   return {
     order: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
     enabled: [true, true, true, true, true, true, true, true, true, true, true, true],
+    carouselOrder: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
+    customApps: [],
     lingerTenths: 15,
     quickMinutes: [5, 10, 15],
     vibration: 0,
@@ -82,6 +108,16 @@ function sanitizeLabel(val, fallback) {
   var s = String(val || '').toUpperCase().replace(/[^A-Z0-9 \-.]/g, '').replace(/\s+/g, ' ').trim();
   if (!s) return fallback;
   return s.slice(0, 9);
+}
+
+function sanitizeCustomLabel(val) {
+  var s = String(val || '').toUpperCase().replace(/[^A-Z0-9 \-.+]/g, '').replace(/\s+/g, ' ').trim();
+  if (!s) return 'APP';
+  return s.slice(0, 14);
+}
+
+function isValidUuid(val) {
+  return typeof val === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val.trim());
 }
 
 function quantizePebbleColor(rgb) {
@@ -190,9 +226,88 @@ function sanitizeSettings(raw, fromLegacyV4) {
     });
   }
 
+  // Custom apps (up to CUSTOM_APP_MAX, deduplicated by UUID)
+  var customApps = [];
+  var seenUuids = {};
+  if (Array.isArray(src.customApps)) {
+    for (var ci = 0; ci < src.customApps.length && customApps.length < CUSTOM_APP_MAX; ci++) {
+      var ca = src.customApps[ci];
+      if (!ca || typeof ca !== 'object' || !isValidUuid(ca.uuid)) continue;
+      var normUuid = ca.uuid.trim().toLowerCase();
+      if (normUuid === SELF_APP_UUID || seenUuids[normUuid]) continue;
+      seenUuids[normUuid] = true;
+      var rawName = String(ca.name || ca.label || 'App').trim().slice(0, 32) || 'App';
+      customApps.push({
+        uuid: normUuid,
+        name: rawName,
+        label: sanitizeCustomLabel(ca.label || rawName),
+        iconId: clampInt(ca.iconId, 0, CUSTOM_ICON_COUNT - 1, 0),
+        type: ca.type === 'watchface' || ca.type === 'shortcut' ? ca.type : 'watchapp'
+      });
+    }
+  }
+
+  // Ordered active carousel tile IDs (0..11 built-ins, 12..12+customApps.length-1 custom apps)
+  var maxValidTile = TILE_COUNT + customApps.length;
+  var carouselOrder = [];
+  var seenActive = {};
+  if (Array.isArray(src.carouselOrder) && src.carouselOrder.length > 0) {
+    for (var co = 0; co < src.carouselOrder.length; co++) {
+      var cid = parseInt(src.carouselOrder[co], 10);
+      if (isFinite(cid) && cid >= 0 && cid < maxValidTile && !seenActive[cid]) {
+        seenActive[cid] = true;
+        carouselOrder.push(cid);
+      }
+    }
+  }
+  if (!carouselOrder.length) {
+    for (var fi = 0; fi < order.length; fi++) {
+      var bid = order[fi];
+      if (enabled[bid] && !seenActive[bid]) {
+        seenActive[bid] = true;
+        carouselOrder.push(bid);
+      }
+    }
+    for (var cj = 0; cj < customApps.length; cj++) {
+      var ctid = TILE_COUNT + cj;
+      if (!seenActive[ctid]) {
+        seenActive[ctid] = true;
+        carouselOrder.push(ctid);
+      }
+    }
+  }
+  if (!carouselOrder.length) carouselOrder.push(0);
+
+  // Keep legacy built-in order/enabled arrays synchronized when carouselOrder is provided
+  if (Array.isArray(src.carouselOrder) && src.carouselOrder.length > 0) {
+    var syncEnabled = [];
+    for (var se = 0; se < TILE_COUNT; se++) syncEnabled.push(!!seenActive[se]);
+    var syncOrder = [];
+    var syncUsed = {};
+    for (var so = 0; so < carouselOrder.length; so++) {
+      if (carouselOrder[so] < TILE_COUNT && !syncUsed[carouselOrder[so]]) {
+        syncUsed[carouselOrder[so]] = true;
+        syncOrder.push(carouselOrder[so]);
+      }
+    }
+    for (var sr = 0; sr < order.length; sr++) {
+      if (!syncUsed[order[sr]]) {
+        syncUsed[order[sr]] = true;
+        syncOrder.push(order[sr]);
+      }
+    }
+    for (var st = 0; st < TILE_COUNT; st++) {
+      if (!syncUsed[st]) syncOrder.push(st);
+    }
+    order = syncOrder;
+    enabled = syncEnabled;
+  }
+
   return {
     order: order,
     enabled: enabled,
+    carouselOrder: carouselOrder,
+    customApps: customApps,
     lingerTenths: linger,
     quickMinutes: quickMinutes,
     vibration: vibration,
@@ -239,6 +354,12 @@ function loadSettings() {
   var saved = readJson(SETTINGS_KEY);
   if (saved && typeof saved === 'object') {
     return sanitizeSettings(saved, false);
+  }
+  var v5 = readJson(LEGACY_V5_KEY);
+  if (v5 && typeof v5 === 'object') {
+    var migratedV5 = sanitizeSettings(v5, false);
+    writeJson(SETTINGS_KEY, migratedV5);
+    return migratedV5;
   }
   var v4 = readJson(LEGACY_V4_KEY);
   if (v4 && typeof v4 === 'object') {
@@ -288,8 +409,13 @@ function settingsToWatchPayload(s) {
     WcLabel3: s.wcCities[2].label,
     WcOffset1: s.wcCities[0].offsetMin,
     WcOffset2: s.wcCities[1].offsetMin,
-    WcOffset3: s.wcCities[2].offsetMin
+    WcOffset3: s.wcCities[2].offsetMin,
+    CarouselOrder: Array.isArray(s.carouselOrder) ? s.carouselOrder.slice() : [0],
+    CustomAppLabels: (Array.isArray(s.customApps) ? s.customApps : []).map(function(a) { return a.label; }).join('|')
   };
+  if (Array.isArray(s.customApps) && s.customApps.length > 0) {
+    dict.CustomAppIcons = s.customApps.map(function(a) { return a.iconId; });
+  }
   for (var i = 0; i < TILE_COUNT; i++) {
     dict[ORDER_KEYS[i]] = s.order[i];
     dict[ENABLE_KEYS[i]] = s.enabled[i] ? 1 : 0;
@@ -352,61 +478,51 @@ function buildStatusSnapshot() {
 }
 
 function discoverFindMyPhonePlugin() {
-  if (typeof Pebble === 'undefined' || typeof Pebble.enumeratePlugins !== 'function') {
-    phoneState.canRing = 0;
+  var hasPlugins = typeof Pebble !== 'undefined' &&
+    (typeof Pebble.subscribeToSource === 'function' || typeof Pebble.invokeAction === 'function');
+  phoneState.ringPluginUuid = FIND_MY_PHONE_PLUGIN;
+  phoneState.ringStartAction = 'ring';
+  phoneState.ringStopAction = 'stop';
+  phoneState.canRing = (hasPlugins && permState.findMyPhone !== 'denied' && permState.findMyPhone !== 'prompt') ? 1 : 0;
+  if (!hasPlugins) {
     phoneState.statusText = 'NO PLUGINS';
     sendPhoneToWatch();
     return;
   }
-  try {
-    var res = Pebble.enumeratePlugins();
-    var handleList = function(plugins) {
-      var list = Array.isArray(plugins) ? plugins : (plugins && plugins.plugins) || [];
-      phoneState.ringPluginUuid = null;
-      phoneState.ringStartAction = null;
-      phoneState.ringStopAction = null;
-      for (var i = 0; i < list.length; i++) {
-        var p = list[i];
-        var actions = p && Array.isArray(p.actions) ? p.actions : [];
-        for (var j = 0; j < actions.length; j++) {
-          var act = actions[j];
-          var targets = Array.isArray(act.targets) ? act.targets : [];
-          var name = String(act.name || '');
-          var matches = targets.indexOf('phone/find_my_phone') !== -1 ||
-                        name.toLowerCase().indexOf('ring') !== -1 ||
-                        name.toLowerCase().indexOf('find') !== -1;
-          if (!matches) continue;
-          phoneState.ringPluginUuid = p.uuid || p.pluginUuid || p.id;
-          if (name.toLowerCase().indexOf('stop') !== -1) {
-            phoneState.ringStopAction = name;
-          } else if (!phoneState.ringStartAction) {
-            phoneState.ringStartAction = name;
+  if (permState.findMyPhone === 'denied' || permState.findMyPhone === 'prompt') {
+    phoneState.statusText = 'ALLOW ON PHONE';
+  } else if (!phoneState.ringing) {
+    phoneState.statusText = 'RING PHONE';
+  }
+  if (typeof Pebble.enumeratePlugins === 'function') {
+    try {
+      var res = Pebble.enumeratePlugins();
+      var handleList = function(plugins) {
+        var list = Array.isArray(plugins) ? plugins : (plugins && plugins.plugins) || [];
+        for (var i = 0; i < list.length; i++) {
+          var p = list[i];
+          var sources = p && Array.isArray(p.sources) ? p.sources : [];
+          for (var s = 0; s < sources.length; s++) {
+            var src = sources[s];
+            var items = Array.isArray(src.items) ? src.items : [];
+            if ((src.category === 'phone' || src.category === 'phone_state') &&
+                items.indexOf('find_my_phone') !== -1) {
+              var pid = p.uuid || p.pluginUuid || p.id;
+              if (pid) phoneState.ringPluginUuid = pid;
+            }
           }
         }
-      }
-      if (phoneState.ringPluginUuid && phoneState.ringStartAction) {
-        phoneState.canRing = 1;
-        phoneState.statusText = phoneState.ringing ? 'RINGING!' : 'RING PHONE';
-      } else {
-        phoneState.canRing = 0;
-        phoneState.statusText = 'STATUS ONLY';
-      }
-      sendPhoneToWatch();
-    };
-    if (res && typeof res.then === 'function') {
-      res.then(handleList, function() {
-        phoneState.canRing = 0;
-        phoneState.statusText = 'STATUS ONLY';
         sendPhoneToWatch();
-      });
-    } else {
-      handleList(res);
-    }
-  } catch (_) {
-    phoneState.canRing = 0;
-    phoneState.statusText = 'STATUS ONLY';
-    sendPhoneToWatch();
+      };
+      if (res && typeof res.then === 'function') {
+        res.then(handleList, function() { sendPhoneToWatch(); });
+      } else {
+        handleList(res);
+      }
+      return;
+    } catch (_) {}
   }
+  sendPhoneToWatch();
 }
 
 function subscribePhoneState() {
@@ -424,7 +540,7 @@ function subscribePhoneState() {
   phoneSub = Pebble.subscribeToSource({
     category: 'phone',
     item: 'phone_state',
-    properties: ['battery_level', 'charging', 'is_charging'],
+    properties: ['battery_level'],
     onData: function(envelope) {
       var inst = envelope && envelope.instances && envelope.instances[0];
       var props = inst && inst.properties ? inst.properties : {};
@@ -435,13 +551,9 @@ function subscribePhoneState() {
         var parsed = parseInt(props.battery_level.shortText.text, 10);
         if (isFinite(parsed)) batt = parsed;
       }
-      var charging = 0;
-      if (props.charging && props.charging.boolean && props.charging.boolean.value) charging = 1;
-      if (props.is_charging && props.is_charging.boolean && props.is_charging.boolean.value) charging = 1;
-
       phoneState.status = 'active';
       phoneState.battery = batt;
-      phoneState.charging = charging;
+      phoneState.charging = 0;
       sendPhoneToWatch();
     },
     onError: function(err) {
@@ -452,46 +564,267 @@ function subscribePhoneState() {
   });
 }
 
+var permState = {
+  findMyPhone: 'unknown',
+  launchApps: 'unknown'
+};
+
+function queryPermission(name, cb) {
+  if (typeof Pebble === 'undefined' || !Pebble.permissions || typeof Pebble.permissions.query !== 'function') {
+    cb('unknown');
+    return;
+  }
+  try {
+    var res = Pebble.permissions.query(name);
+    if (res && typeof res.then === 'function') {
+      res.then(function(state) {
+        cb(typeof state === 'string' ? state : 'unknown');
+      }, function() {
+        cb('unknown');
+      });
+    } else {
+      cb(typeof res === 'string' ? res : 'unknown');
+    }
+  } catch (_) {
+    cb('unknown');
+  }
+}
+
+function refreshPluginPermissions() {
+  queryPermission('FindMyPhone', function(state) {
+    permState.findMyPhone = state;
+    if (state === 'denied' || state === 'prompt') {
+      phoneState.canRing = 0;
+      phoneState.ringing = 0;
+      phoneState.statusText = 'ALLOW ON PHONE';
+      sendPhoneToWatch();
+    } else if (state === 'granted') {
+      phoneState.canRing = 1;
+      if (!phoneState.ringing) phoneState.statusText = 'RING PHONE';
+      sendPhoneToWatch();
+    }
+  });
+  queryPermission('LaunchApps', function(state) {
+    permState.launchApps = state;
+    if (state === 'denied' || state === 'prompt') {
+      enqueueWatchMessage({ CustomAppStatus: 'ALLOW ON PHONE' });
+    } else if (state === 'granted') {
+      enqueueWatchMessage({ CustomAppStatus: '' });
+    }
+  });
+}
+
+function unsubscribeFindMyPhone() {
+  if (findMyPhoneSub) {
+    var sub = findMyPhoneSub;
+    findMyPhoneSub = null;
+    try { sub.unsubscribe(); } catch (_) {}
+  }
+}
+
+function subscribeFindMyPhone(category, fallbackCategory) {
+  unsubscribeFindMyPhone();
+  if (typeof Pebble === 'undefined' || typeof Pebble.subscribeToSource !== 'function') return false;
+  findMyPhoneSub = Pebble.subscribeToSource({
+    category: category,
+    item: 'find_my_phone',
+    onData: function(envelope) {
+      if (envelope && envelope.pluginUuid) {
+        phoneState.ringPluginUuid = envelope.pluginUuid;
+      }
+      var inst = envelope && envelope.instances && envelope.instances[0];
+      var prop = inst && inst.properties && inst.properties.ringing;
+      var ringing = !!(prop && prop.boolean && prop.boolean.value);
+      permState.findMyPhone = 'granted';
+      phoneState.canRing = 1;
+      phoneState.ringing = ringing ? 1 : 0;
+      phoneState.statusText = ringing ? 'RINGING!' : 'RING PHONE';
+      sendPhoneToWatch();
+    },
+    onError: function(err) {
+      var code = err && err.code ? err.code : 'UNKNOWN';
+      if (fallbackCategory && code !== 'PERMISSION_DENIED') {
+        subscribeFindMyPhone(fallbackCategory, null);
+        return;
+      }
+      unsubscribeFindMyPhone();
+      phoneState.ringing = 0;
+      if (code === 'PERMISSION_DENIED') {
+        permState.findMyPhone = 'denied';
+        phoneState.canRing = 0;
+        phoneState.statusText = 'ALLOW ON PHONE';
+      } else {
+        phoneState.statusText = 'RING ERROR';
+      }
+      sendPhoneToWatch();
+    }
+  });
+  return true;
+}
+
 function invokePhoneRing(ringOn) {
-  if (typeof Pebble === 'undefined' || typeof Pebble.invokeAction !== 'function' || !phoneState.ringPluginUuid) {
+  if (typeof Pebble === 'undefined') {
     phoneState.canRing = 0;
     phoneState.ringing = 0;
-    phoneState.statusText = 'STATUS ONLY';
+    phoneState.statusText = 'NO PLUGINS';
     sendPhoneToWatch();
     return;
   }
-  var actionName = ringOn ? phoneState.ringStartAction : (phoneState.ringStopAction || phoneState.ringStartAction);
-  if (!actionName) return;
-  try {
-    var args = {};
-    if (actionName === phoneState.ringStartAction && !phoneState.ringStopAction) {
-      args = { ring: !!ringOn };
+  var pluginUuid = phoneState.ringPluginUuid || FIND_MY_PHONE_PLUGIN;
+
+  if (!ringOn) {
+    // Unsubscribing stops the ring via FindMyPhonePlugin.onCompletion; also invoke explicit 'stop'.
+    unsubscribeFindMyPhone();
+    phoneState.ringing = 0;
+    phoneState.statusText = 'RING PHONE';
+    sendPhoneToWatch();
+    if (typeof Pebble.invokeAction === 'function') {
+      try {
+        var sp = Pebble.invokeAction({
+          plugin: pluginUuid,
+          action: 'stop',
+          args: {}
+        });
+        if (sp && typeof sp.then === 'function') {
+          sp.then(function() {}, function() {});
+        }
+      } catch (_) {}
     }
+    return;
+  }
+
+  // Starting ring: subscribing to phone/find_my_phone starts ringing, streams live state,
+  // and auto-stops if the watchapp closes or disconnects.
+  if (!findMyPhoneSub && typeof Pebble.subscribeToSource === 'function') {
+    subscribeFindMyPhone('phone', 'phone_state');
+    return;
+  }
+
+  if (typeof Pebble.invokeAction === 'function') {
+    try {
+      var rp = Pebble.invokeAction({
+        plugin: pluginUuid,
+        action: 'ring',
+        args: {}
+      });
+      if (rp && typeof rp.then === 'function') {
+        rp.then(function(res) {
+          if (res && res.ok === false) {
+            phoneState.ringing = 0;
+            if (res.code === 'PERMISSION_DENIED') {
+              permState.findMyPhone = 'denied';
+              phoneState.canRing = 0;
+              phoneState.statusText = 'ALLOW ON PHONE';
+            } else {
+              phoneState.statusText = 'RING FAILED';
+            }
+          } else {
+            permState.findMyPhone = 'granted';
+            phoneState.canRing = 1;
+            phoneState.ringing = 1;
+            phoneState.statusText = 'RINGING!';
+          }
+          sendPhoneToWatch();
+        }, function() {
+          phoneState.ringing = 0;
+          phoneState.statusText = 'RING ERROR';
+          sendPhoneToWatch();
+        });
+      }
+    } catch (_) {
+      phoneState.ringing = 0;
+      phoneState.statusText = 'RING ERROR';
+      sendPhoneToWatch();
+    }
+  }
+}
+
+function subscribeWatchApps(onDone) {
+  if (watchAppsSub) {
+    try { watchAppsSub.unsubscribe(); } catch (_) {}
+    watchAppsSub = null;
+  }
+  if (typeof Pebble === 'undefined' || typeof Pebble.subscribeToSource !== 'function') {
+    watchAppsState.status = 'unavailable';
+    if (onDone) onDone();
+    return;
+  }
+  watchAppsState.status = 'loading';
+  var resolved = false;
+  var finish = function() {
+    if (!resolved) {
+      resolved = true;
+      if (onDone) onDone();
+    }
+  };
+  watchAppsSub = Pebble.subscribeToSource({
+    category: 'watch',
+    item: 'app',
+    limit: 200,
+    onData: function(envelope) {
+      var list = (envelope && Array.isArray(envelope.instances)) ? envelope.instances : [];
+      var apps = [];
+      for (var i = 0; i < list.length; i++) {
+        var inst = list[i];
+        var uuid = inst && inst.instanceId ? String(inst.instanceId).trim().toLowerCase() : '';
+        if (!isValidUuid(uuid) || uuid === SELF_APP_UUID) continue;
+        var props = inst.properties || {};
+        var name = (props.name && props.name.shortText && props.name.shortText.text) || 'App';
+        var type = (props.type && props.type.shortText && props.type.shortText.text) || 'watchapp';
+        apps.push({ uuid: uuid, name: String(name), type: String(type) });
+      }
+      apps.sort(function(a, b) {
+        if (a.type !== b.type) return a.type === 'watchapp' ? -1 : 1;
+        return a.name.toLowerCase().localeCompare(b.name.toLowerCase());
+      });
+      watchAppsState.status = 'active';
+      watchAppsState.apps = apps;
+      finish();
+    },
+    onError: function(err) {
+      var code = err && err.code ? err.code : 'UNKNOWN';
+      watchAppsState.status = code === 'PERMISSION_DENIED' ? 'denied' : 'unavailable';
+      finish();
+    }
+  });
+}
+
+function invokeLaunchCustomApp(slotIndex) {
+  var settings = loadSettings();
+  var app = settings.customApps && settings.customApps[slotIndex];
+  if (!app || !isValidUuid(app.uuid)) {
+    enqueueWatchMessage({ CustomAppStatus: 'NO APP SET' });
+    return;
+  }
+  if (typeof Pebble === 'undefined' || typeof Pebble.invokeAction !== 'function') {
+    enqueueWatchMessage({ CustomAppStatus: 'NO PLUGINS' });
+    return;
+  }
+  try {
     var p = Pebble.invokeAction({
-      plugin: phoneState.ringPluginUuid,
-      action: actionName,
-      args: args
+      plugin: WATCH_STATE_PLUGIN,
+      action: 'launch_app',
+      args: { uuid: app.uuid }
     });
     if (p && typeof p.then === 'function') {
       p.then(function(res) {
         if (res && res.ok === false) {
-          phoneState.ringing = 0;
-          phoneState.statusText = res.code === 'PERMISSION_DENIED' ? 'DENIED' : 'RING FAILED';
+          if (res.code === 'PERMISSION_DENIED') {
+            permState.launchApps = 'denied';
+            enqueueWatchMessage({ CustomAppStatus: 'ALLOW ON PHONE' });
+          } else {
+            enqueueWatchMessage({ CustomAppStatus: 'LAUNCH FAIL' });
+          }
         } else {
-          phoneState.ringing = ringOn ? 1 : 0;
-          phoneState.statusText = ringOn ? 'RINGING!' : 'RING PHONE';
+          permState.launchApps = 'granted';
+          enqueueWatchMessage({ CustomAppStatus: '' });
         }
-        sendPhoneToWatch();
       }, function() {
-        phoneState.ringing = 0;
-        phoneState.statusText = 'RING ERROR';
-        sendPhoneToWatch();
+        enqueueWatchMessage({ CustomAppStatus: 'LAUNCH ERR' });
       });
     }
   } catch (_) {
-    phoneState.ringing = 0;
-    phoneState.statusText = 'RING ERROR';
-    sendPhoneToWatch();
+    enqueueWatchMessage({ CustomAppStatus: 'LAUNCH ERR' });
   }
 }
 
@@ -501,6 +834,7 @@ if (typeof Pebble !== 'undefined' && typeof Pebble.addEventListener === 'functio
     sendSettingsToWatch(settings);
     discoverFindMyPhonePlugin();
     subscribePhoneState();
+    refreshPluginPermissions();
   });
 
   Pebble.addEventListener('appmessage', function(e) {
@@ -510,10 +844,17 @@ if (typeof Pebble !== 'undefined' && typeof Pebble.addEventListener === 'functio
       if (act === 2) {
         discoverFindMyPhonePlugin();
         subscribePhoneState();
+        refreshPluginPermissions();
       } else if (act === 1) {
         invokePhoneRing(true);
       } else if (act === 0) {
         invokePhoneRing(false);
+      }
+    }
+    if (typeof payload.LaunchCustomApp !== 'undefined') {
+      var slot = parseInt(payload.LaunchCustomApp, 10);
+      if (isFinite(slot) && slot >= 0 && slot < CUSTOM_APP_MAX) {
+        invokeLaunchCustomApp(slot);
       }
     }
   });
@@ -526,7 +867,35 @@ if (typeof Pebble !== 'undefined' && typeof Pebble.addEventListener === 'functio
       event.respond({
         ok: true,
         settings: loadSettings(),
-        status: buildStatusSnapshot()
+        status: buildStatusSnapshot(),
+        installedApps: watchAppsState,
+        systemShortcuts: SYSTEM_SHORTCUTS
+      });
+      return;
+    }
+
+    if (type === 'loadApps') {
+      var replied = false;
+      var timer = setTimeout(function() {
+        if (!replied) {
+          replied = true;
+          event.respond({
+            ok: true,
+            installedApps: watchAppsState,
+            systemShortcuts: SYSTEM_SHORTCUTS
+          });
+        }
+      }, 2500);
+      subscribeWatchApps(function() {
+        clearTimeout(timer);
+        if (!replied) {
+          replied = true;
+          event.respond({
+            ok: true,
+            installedApps: watchAppsState,
+            systemShortcuts: SYSTEM_SHORTCUTS
+          });
+        }
       });
       return;
     }
@@ -537,7 +906,9 @@ if (typeof Pebble !== 'undefined' && typeof Pebble.addEventListener === 'functio
       event.respond({
         ok: true,
         settings: saved,
-        status: buildStatusSnapshot()
+        status: buildStatusSnapshot(),
+        installedApps: watchAppsState,
+        systemShortcuts: SYSTEM_SHORTCUTS
       });
       return;
     }
@@ -545,10 +916,13 @@ if (typeof Pebble !== 'undefined' && typeof Pebble.addEventListener === 'functio
     if (type === 'refresh') {
       discoverFindMyPhonePlugin();
       subscribePhoneState();
+      refreshPluginPermissions();
       event.respond({
         ok: true,
         settings: loadSettings(),
-        status: buildStatusSnapshot()
+        status: buildStatusSnapshot(),
+        installedApps: watchAppsState,
+        systemShortcuts: SYSTEM_SHORTCUTS
       });
       return;
     }
@@ -559,7 +933,9 @@ if (typeof Pebble !== 'undefined' && typeof Pebble.addEventListener === 'functio
       event.respond({
         ok: true,
         settings: fresh,
-        status: buildStatusSnapshot()
+        status: buildStatusSnapshot(),
+        installedApps: watchAppsState,
+        systemShortcuts: SYSTEM_SHORTCUTS
       });
       return;
     }
@@ -571,6 +947,10 @@ if (typeof Pebble !== 'undefined' && typeof Pebble.addEventListener === 'functio
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     TILE_COUNT: TILE_COUNT,
+    CUSTOM_APP_MAX: CUSTOM_APP_MAX,
+    CUSTOM_ICON_COUNT: CUSTOM_ICON_COUNT,
+    TOTAL_TILE_COUNT: TOTAL_TILE_COUNT,
+    SYSTEM_SHORTCUTS: SYSTEM_SHORTCUTS,
     defaultSettings: defaultSettings,
     sanitizeSettings: sanitizeSettings,
     settingsToWatchPayload: settingsToWatchPayload,

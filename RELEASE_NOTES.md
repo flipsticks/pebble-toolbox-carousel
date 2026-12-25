@@ -1,3 +1,10 @@
+# Toolbox Carousel (FlipUtils) 2.3.0
+
+Added custom apps - pin any app or shortcut from your watch alongside the built-in widgets;
+Added touch controls across all utilities and made World Clock a bit more lively;
+Cleaned up Settings and fixed carousel scroll direction so binding Up and Down jumps straight to the top or bottom;
+Fixed Find My Phone ringing/stopping, Metronome vibration, permission prompts, and other small bugs.
+
 # Toolbox Carousel (FlipUtils) 2.2.0
 
 Replaced Deck with Interval HIIT timer, Tip & Split, and World Clock utilities;

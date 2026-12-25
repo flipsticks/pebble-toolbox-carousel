@@ -122,4 +122,26 @@ assert.strictEqual(payload.TipDefaultPct, 18);
 assert.strictEqual(payload.WcLabel1, 'TOKYO');
 assert.strictEqual(payload.WcOffset1, 540);
 
-console.log('PASS: Manifest v2 config, 12 tiles, Find Phone, Interval/Tip/World Clock, migrations, payload');
+// 6. Watch State permissions & Custom App sanitization/deduplication
+var permNames = pkg.pebble.usesPermissions.map(function(p) { return p.name; });
+assert.ok(permNames.indexOf('ReadApps') !== -1, 'Missing ReadApps permission');
+assert.ok(permNames.indexOf('LaunchApps') !== -1, 'Missing LaunchApps permission');
+var customCfg = pkjs.sanitizeSettings({
+  carouselOrder: [12, 0, 13, 12, 99],
+  customApps: [
+    { uuid: '2220d805-cf9a-4e12-92b9-5ca778aff6bb', name: 'Quiet Time', label: 'quiet time!', iconId: 7, type: 'shortcut' },
+    { uuid: '2220d805-cf9a-4e12-92b9-5ca778aff6bb', name: 'Duplicate', label: 'DUP', iconId: 1, type: 'watchapp' },
+    { uuid: '11111111-2222-3333-4444-555555555555', name: 'Spotify', label: 'Spotify Remote Extra Long', iconId: 4, type: 'watchapp' }
+  ]
+});
+assert.strictEqual(customCfg.customApps.length, 2);
+assert.strictEqual(customCfg.customApps[0].label, 'QUIET TIME');
+assert.strictEqual(customCfg.customApps[0].iconId, 7);
+assert.strictEqual(customCfg.customApps[1].label, 'SPOTIFY REMOTE');
+assert.deepStrictEqual(customCfg.carouselOrder, [12, 0, 13]);
+var customPayload = pkjs.settingsToWatchPayload(customCfg);
+assert.deepStrictEqual(customPayload.CarouselOrder, [12, 0, 13]);
+assert.strictEqual(customPayload.CustomAppLabels, 'QUIET TIME|SPOTIFY REMOTE');
+assert.deepStrictEqual(customPayload.CustomAppIcons, [7, 4]);
+
+console.log('PASS: Manifest v2 config, 12 tiles + Custom Apps, Find Phone, Watch State, migrations, payload');

@@ -32,6 +32,15 @@ typedef enum {
   TILE_TIP = 10,
   TILE_WORLD_CLOCK = 11,
   TILE_COUNT = 12,
+  TILE_CUSTOM_0 = 12,
+  TILE_CUSTOM_1 = 13,
+  TILE_CUSTOM_2 = 14,
+  TILE_CUSTOM_3 = 15,
+  TILE_CUSTOM_4 = 16,
+  TILE_CUSTOM_5 = 17,
+  TILE_CUSTOM_6 = 18,
+  TILE_CUSTOM_7 = 19,
+  TILE_TOTAL_COUNT = 20,
 } TileId;
 typedef enum {
   SCREEN_PREVIEW = 0,
@@ -63,6 +72,7 @@ typedef enum {
   MOTION_PUNCH,
   MOTION_LINGER_TUG,
   MOTION_LINGER_SNAP,
+  MOTION_CUSTOM_LAUNCH,
   MOTION_RETURN_CAROUSEL,
   MOTION_EXIT,
 } MotionKind;
@@ -114,6 +124,11 @@ static IntervalModel s_interval;
 static TipModel s_tip;
 static WorldClockModel s_wc;
 static FlipSettings s_settings;
+static FlipCustomApps s_custom_apps;
+static char s_custom_status[24];
+static int64_t s_custom_status_until_ms;
+static bool s_custom_perm_needed;
+static bool s_custom_launching;
 static ScreenId s_screen = SCREEN_PREVIEW;
 static TileId s_tile = TILE_TIMER;
 static ButtonId s_forward_button = BUTTON_ID_DOWN;
@@ -154,6 +169,7 @@ static bool s_linger_snapping;
 static bool s_exiting;
 static bool s_exit_persisted;
 static bool s_flashlight_on;
+static bool s_flashlight_light_active;
 static bool s_in_focus = true;
 static uint8_t s_menu_row;
 static uint8_t s_custom_minutes;
@@ -174,10 +190,11 @@ static bool s_direction_pressed_here[NUM_BUTTONS];
 static uint8_t s_lantern_color;
 static const uint32_t s_lantern_colors[] = {0xFFFFFF, 0xFFFFAA, 0xFF0000};
 typedef enum { FEEDBACK_NONE, FEEDBACK_MENU, FEEDBACK_FIELD, FEEDBACK_FIELD_SWITCH,
-               FEEDBACK_LAP, FEEDBACK_REVIEW, FEEDBACK_LANTERN, FEEDBACK_DICE } Feedback;
+               FEEDBACK_LAP, FEEDBACK_REVIEW, FEEDBACK_LANTERN, FEEDBACK_DICE, FEEDBACK_WC } Feedback;
 static Feedback s_feedback;
 static int16_t s_feedback_y;
 static int8_t s_feedback_direction;
+static uint8_t s_wc_prev_sel;
 static uint8_t s_lantern_old_color;
 static uint8_t s_dice_anim_v1;
 static uint8_t s_dice_anim_v2;
@@ -192,8 +209,8 @@ static int64_t s_error_until_ms;
 static char s_error_text[52];
 static const uint32_t s_pulse_vibe_segments[] = {300, 200, 300, 200, 300};
 static const uint32_t s_triple_vibe_segments[] = {180, 100, 180, 100, 180};
-static const uint32_t s_metro_vibe_strong[] = {24};
-static const uint32_t s_metro_vibe_soft[] = {14};
+static const uint32_t s_metro_vibe_strong[] = {65};
+static const uint32_t s_metro_vibe_soft[] = {35};
 
 static int8_t s_phone_battery = -1;
 static uint8_t s_phone_charging;
@@ -207,6 +224,7 @@ static bool s_touch_subscribed;
 static bool s_touch_active;
 static int16_t s_touch_x0;
 static int16_t s_touch_y0;
+static int8_t s_touch_rail_slot = -1;
 #endif
 
 static void enter_screen_direction(ScreenId screen, int8_t direction);
@@ -228,6 +246,9 @@ static bool send_watch_request(uint32_t key, int32_t value);
 static void update_app_glance(void);
 static void stop_active_services(void);
 static void flush_dirty_persist(void);
+static void back_click(ClickRecognizerRef recognizer, void *context);
+static bool screen_has_rail(void);
+static void rail_anim_tick(void *context);
 static void stop_entry_anim(void);
 static void start_entry_anim(TileId tile, int64_t delay_ms);
 static uint16_t entry_anim_progress(TileId tile);
@@ -251,6 +272,13 @@ static ScreenLayerData *screen_layer_data(Layer *layer) {
 }
 
 static const char *tile_name(TileId tile) {
+  if (tile >= TILE_COUNT && tile < TILE_TOTAL_COUNT) {
+    uint8_t idx = (uint8_t)(tile - TILE_COUNT);
+    if (idx < s_custom_apps.count && s_custom_apps.apps[idx].label[0]) {
+      return s_custom_apps.apps[idx].label;
+    }
+    return "APP";
+  }
   switch (tile) {
     case TILE_TIMER: return "TIMER";
     case TILE_FLASHLIGHT: return "FLASHLIGHT";
@@ -269,11 +297,21 @@ static const char *tile_name(TileId tile) {
 }
 
 static bool tile_enabled(TileId tile) {
-  return (s_settings.enabled_mask & (uint16_t)(1u << tile)) != 0;
+  if (tile >= TILE_TOTAL_COUNT) return false;
+  if (tile >= TILE_COUNT && (uint8_t)(tile - TILE_COUNT) >= s_custom_apps.count) return false;
+  return (s_settings.enabled_mask & (1u << (uint8_t)tile)) != 0;
 }
 
 static TileId first_enabled_tile(void) {
-  for (uint8_t i = 0; i < TILE_COUNT; ++i) {
+  for (uint8_t i = 0; i < TILE_TOTAL_COUNT; ++i) {
+    TileId tile = (TileId)s_settings.tile_order[i];
+    if (tile_enabled(tile)) return tile;
+  }
+  return TILE_TIMER;
+}
+
+static TileId last_enabled_tile(void) {
+  for (int i = TILE_TOTAL_COUNT - 1; i >= 0; --i) {
     TileId tile = (TileId)s_settings.tile_order[i];
     if (tile_enabled(tile)) return tile;
   }
@@ -282,11 +320,11 @@ static TileId first_enabled_tile(void) {
 
 static TileId adjacent_enabled_tile(TileId current, int direction) {
   int current_position = 0;
-  for (uint8_t i = 0; i < TILE_COUNT; ++i) {
+  for (uint8_t i = 0; i < TILE_TOTAL_COUNT; ++i) {
     if (s_settings.tile_order[i] == (uint8_t)current) current_position = i;
   }
-  for (uint8_t step = 1; step <= TILE_COUNT; ++step) {
-    int position = (current_position + direction * step + TILE_COUNT * 2) % TILE_COUNT;
+  for (uint8_t step = 1; step <= TILE_TOTAL_COUNT; ++step) {
+    int position = (current_position + direction * step + TILE_TOTAL_COUNT * 2) % TILE_TOTAL_COUNT;
     TileId candidate = (TileId)s_settings.tile_order[position];
     if (tile_enabled(candidate)) return candidate;
   }
@@ -557,6 +595,8 @@ static void compass_disable(void) {
 }
 
 static void flashlight_release(void) {
+  if (!s_flashlight_light_active) return;
+  s_flashlight_light_active = false;
   light_enable(false);
 #ifdef _PBL_API_EXISTS_light_set_system_color
   light_set_system_color();
@@ -570,6 +610,7 @@ static void flashlight_apply(void) {
   light_set_color(GColorFromHEX(s_lantern_colors[s_lantern_color]));
 #endif
   light_enable(true);
+  s_flashlight_light_active = true;
 }
 
 static void flush_dirty_persist(void) {
@@ -853,25 +894,32 @@ static void draw_splash_icon(GContext *ctx, TileId tile, GPoint center,
     GRect arc_rect = GRect(center.x - rx_o, center.y - ry_o, rx_o * 2, ry_o * 2);
     graphics_context_set_stroke_width(ctx, 5);
     static const int16_t k_arc_starts[2] = {295, 115};
-    static const int16_t k_arc_ends[2]   = {421, 241};
+    static const int16_t k_arc_ends[2]   = {416, 236};
     for (uint8_t i = 0; i < 2; ++i) {
       int32_t a1 = DEG_TO_TRIGANGLE(k_arc_starts[i]) + spin_trig;
       int32_t a2 = DEG_TO_TRIGANGLE(k_arc_ends[i]) + spin_trig;
       graphics_draw_arc(ctx, arc_rect, GOvalScaleModeFitCircle, a1, a2);
-      int32_t sn = sin_lookup(a2);
-      int32_t cs = cos_lookup(a2);
-      int16_t ex = (int16_t)(335 * sn / (TRIG_MAX_RATIO * 10));
-      int16_t ey = (int16_t)(-335 * cs / (TRIG_MAX_RATIO * 10));
-      int16_t tx = (int16_t)(8 * cs / TRIG_MAX_RATIO);
-      int16_t ty = (int16_t)(8 * sn / TRIG_MAX_RATIO);
-      int16_t bx = (int16_t)(-1 * cs / TRIG_MAX_RATIO);
-      int16_t by = (int16_t)(-1 * sn / TRIG_MAX_RATIO);
-      int16_t radx = (int16_t)(6 * sn / TRIG_MAX_RATIO);
-      int16_t rady = (int16_t)(-6 * cs / TRIG_MAX_RATIO);
-      s_tri_points[0] = splash_point(center, (int16_t)(ex + tx), (int16_t)(ey + ty), sx, sy);
-      s_tri_points[1] = splash_point(center, (int16_t)(ex + bx + radx), (int16_t)(ey + by + rady), sx, sy);
-      s_tri_points[2] = splash_point(center, (int16_t)(ex + bx - radx), (int16_t)(ey + by - rady), sx, sy);
-      if (s_tri_path) gpath_draw_filled(ctx, s_tri_path);
+      // Centerline of graphics_draw_arc sits at radius 36; place arrowhead tip ahead and wings
+      // straddling the arc end in polar coordinates for clean symmetry.
+      int32_t a_tip = a2 + DEG_TO_TRIGANGLE(12);
+      int32_t a_base = a2 - DEG_TO_TRIGANGLE(5);
+      int32_t sn_t = sin_lookup(a_tip);
+      int32_t cs_t = cos_lookup(a_tip);
+      int32_t sn_b = sin_lookup(a_base);
+      int32_t cs_b = cos_lookup(a_base);
+      int16_t tip_x = (int16_t)((36 * sn_t + (sn_t >= 0 ? TRIG_MAX_RATIO / 2 : -TRIG_MAX_RATIO / 2)) / TRIG_MAX_RATIO);
+      int16_t tip_y = (int16_t)((-36 * cs_t + (-cs_t >= 0 ? TRIG_MAX_RATIO / 2 : -TRIG_MAX_RATIO / 2)) / TRIG_MAX_RATIO);
+      int16_t out_x = (int16_t)((43 * sn_b + (sn_b >= 0 ? TRIG_MAX_RATIO / 2 : -TRIG_MAX_RATIO / 2)) / TRIG_MAX_RATIO);
+      int16_t out_y = (int16_t)((-43 * cs_b + (-cs_b >= 0 ? TRIG_MAX_RATIO / 2 : -TRIG_MAX_RATIO / 2)) / TRIG_MAX_RATIO);
+      int16_t in_x  = (int16_t)((29 * sn_b + (sn_b >= 0 ? TRIG_MAX_RATIO / 2 : -TRIG_MAX_RATIO / 2)) / TRIG_MAX_RATIO);
+      int16_t in_y  = (int16_t)((-29 * cs_b + (-cs_b >= 0 ? TRIG_MAX_RATIO / 2 : -TRIG_MAX_RATIO / 2)) / TRIG_MAX_RATIO);
+      s_tri_points[0] = splash_point(center, tip_x, tip_y, sx, sy);
+      s_tri_points[1] = splash_point(center, out_x, out_y, sx, sy);
+      s_tri_points[2] = splash_point(center, in_x, in_y, sx, sy);
+      if (s_tri_path) {
+        gpath_move_to(s_tri_path, GPointZero);
+        gpath_draw_filled(ctx, s_tri_path);
+      }
     }
     // Weightlifter pressing barbell overhead inside the ring
     int16_t lift = anim_t >= 990 ? 1000 : flip_ease_out_back(anim_sub(anim_t, 0, 820));
@@ -1017,14 +1065,278 @@ static void draw_splash_icon(GContext *ctx, TileId tile, GPoint center,
   graphics_context_set_antialiased(ctx, true);
 }
 
+static void draw_custom_icon(GContext *ctx, uint8_t icon_id, GPoint center,
+                             int16_t sx, int16_t sy, GColor ink, uint16_t anim_t) {
+  graphics_context_set_antialiased(ctx, false);
+  graphics_context_set_stroke_color(ctx, ink);
+  graphics_context_set_fill_color(ctx, ink);
+  graphics_context_set_stroke_width(ctx, 4);
+  int16_t pop = anim_t >= 990 ? 1000 : flip_ease_out_back(anim_sub(anim_t, 0, 560));
+  int16_t esx = (int16_t)((int32_t)sx * (820 + 180 * pop / 1000) / 1000);
+  int16_t esy = (int16_t)((int32_t)sy * (820 + 180 * pop / 1000) / 1000);
+  int16_t r_unit = (int16_t)(esx / 1000 > 0 ? esx : 1000);
+  (void)r_unit;
+
+  switch (icon_id % FLIP_CUSTOM_ICON_COUNT) {
+    case 0: // App Grid (4 squares)
+      splash_rect(ctx, center, -24, -24, 20, 20, esx, esy);
+      splash_rect(ctx, center,   4, -24, 20, 20, esx, esy);
+      splash_rect(ctx, center, -24,   4, 20, 20, esx, esy);
+      splash_rect(ctx, center,   4,   4, 20, 20, esx, esy);
+      break;
+    case 1: { // Star (5-point)
+      static const int8_t pts[10][2] = {
+        {0,-30},{8,-10},{29,-10},{12,4},{18,26},{0,13},{-18,26},{-12,4},{-29,-10},{-8,-10}
+      };
+      for (uint8_t i = 0; i < 10; ++i) {
+        uint8_t n = (uint8_t)((i + 1) % 10);
+        splash_line(ctx, center, pts[i][0], pts[i][1], pts[n][0], pts[n][1], esx, esy);
+      }
+      break;
+    }
+    case 2: // Bolt
+      splash_line(ctx, center,   6, -30, -16,   2, esx, esy);
+      splash_line(ctx, center, -16,   2,   2,   2, esx, esy);
+      splash_line(ctx, center,   2,   2,  -6,  30, esx, esy);
+      splash_line(ctx, center,  -6,  30,  16,  -2, esx, esy);
+      splash_line(ctx, center,  16,  -2,  -2,  -2, esx, esy);
+      splash_line(ctx, center,  -2,  -2,   6, -30, esx, esy);
+      break;
+    case 3: // Heart
+      graphics_fill_circle(ctx, splash_point(center, -12, -10, esx, esy), (uint16_t)(13 * esx / 1000));
+      graphics_fill_circle(ctx, splash_point(center,  12, -10, esx, esy), (uint16_t)(13 * esx / 1000));
+      s_tri_points[0] = splash_point(center, -24, -4, esx, esy);
+      s_tri_points[1] = splash_point(center,  24, -4, esx, esy);
+      s_tri_points[2] = splash_point(center,   0, 26, esx, esy);
+      if (s_tri_path) { gpath_move_to(s_tri_path, GPointZero); gpath_draw_filled(ctx, s_tri_path); }
+      break;
+    case 4: // Music note
+      splash_line(ctx, center, -6, 16, -6, -24, esx, esy);
+      splash_line(ctx, center, -6, -24, 20, -28, esx, esy);
+      splash_line(ctx, center, 20, -28, 20, 10, esx, esy);
+      graphics_fill_circle(ctx, splash_point(center, -14, 18, esx, esy), (uint16_t)(9 * esx / 1000));
+      graphics_fill_circle(ctx, splash_point(center,  12, 12, esx, esy), (uint16_t)(9 * esx / 1000));
+      break;
+    case 5: // Cloud
+      graphics_fill_circle(ctx, splash_point(center, -14, 4, esx, esy), (uint16_t)(12 * esx / 1000));
+      graphics_fill_circle(ctx, splash_point(center,   0, -8, esx, esy), (uint16_t)(16 * esx / 1000));
+      graphics_fill_circle(ctx, splash_point(center,  16, 4, esx, esy), (uint16_t)(12 * esx / 1000));
+      splash_rect(ctx, center, -16, 2, 34, 14, esx, esy);
+      break;
+    case 6: // Sun
+      graphics_fill_circle(ctx, splash_point(center, 0, 0, esx, esy), (uint16_t)(13 * esx / 1000));
+      for (uint8_t i = 0; i < 8; ++i) {
+        int32_t a = DEG_TO_TRIGANGLE(i * 45);
+        int16_t x1 = (int16_t)(19 * sin_lookup(a) / TRIG_MAX_RATIO);
+        int16_t y1 = (int16_t)(-19 * cos_lookup(a) / TRIG_MAX_RATIO);
+        int16_t x2 = (int16_t)(28 * sin_lookup(a) / TRIG_MAX_RATIO);
+        int16_t y2 = (int16_t)(-28 * cos_lookup(a) / TRIG_MAX_RATIO);
+        splash_line(ctx, center, x1, y1, x2, y2, esx, esy);
+      }
+      break;
+    case 7: { // Moon (crescent)
+      graphics_fill_circle(ctx, splash_point(center, -2, 0, esx, esy), (uint16_t)(24 * esx / 1000));
+      graphics_context_set_fill_color(ctx, GColorFromHEX(s_settings.splash_color));
+      graphics_fill_circle(ctx, splash_point(center, 10, -6, esx, esy), (uint16_t)(20 * esx / 1000));
+      graphics_context_set_fill_color(ctx, ink);
+      break;
+    }
+    case 8: // Bell
+      graphics_fill_circle(ctx, splash_point(center, 0, -24, esx, esy), (uint16_t)(4 * esx / 1000));
+      splash_line(ctx, center, -16, 12, -14, -10, esx, esy);
+      splash_line(ctx, center,  16, 12,  14, -10, esx, esy);
+      splash_line(ctx, center, -14, -10,  0, -20, esx, esy);
+      splash_line(ctx, center,  14, -10,  0, -20, esx, esy);
+      splash_line(ctx, center, -24, 14,  24, 14, esx, esy);
+      graphics_fill_circle(ctx, splash_point(center, 0, 22, esx, esy), (uint16_t)(5 * esx / 1000));
+      break;
+    case 9: // Calendar
+      splash_line(ctx, center, -24, -18, 24, -18, esx, esy);
+      splash_line(ctx, center,  24, -18, 24,  24, esx, esy);
+      splash_line(ctx, center,  24,  24, -24, 24, esx, esy);
+      splash_line(ctx, center, -24,  24, -24, -18, esx, esy);
+      splash_rect(ctx, center, -24, -18, 48, 12, esx, esy);
+      splash_rect(ctx, center, -14, -26, 6, 12, esx, esy);
+      splash_rect(ctx, center,   8, -26, 6, 12, esx, esy);
+      splash_rect(ctx, center, -14,   2, 8, 8, esx, esy);
+      splash_rect(ctx, center,  -4,   2, 8, 8, esx, esy);
+      splash_rect(ctx, center,   6,   2, 8, 8, esx, esy);
+      break;
+    case 10: // Chat bubble
+      splash_line(ctx, center, -26, -22, 26, -22, esx, esy);
+      splash_line(ctx, center,  26, -22, 26,  10, esx, esy);
+      splash_line(ctx, center,  26,  10, -4,  10, esx, esy);
+      splash_line(ctx, center,  -4,  10, -18, 24, esx, esy);
+      splash_line(ctx, center, -18,  24, -16, 10, esx, esy);
+      splash_line(ctx, center, -16,  10, -26, 10, esx, esy);
+      splash_line(ctx, center, -26,  10, -26, -22, esx, esy);
+      splash_line(ctx, center, -14, -10, 14, -10, esx, esy);
+      splash_line(ctx, center, -14,  -1,  6,  -1, esx, esy);
+      break;
+    case 11: // Check circle
+      graphics_context_set_stroke_width(ctx, 5);
+      graphics_draw_circle(ctx, splash_point(center, 0, 0, esx, esy), (uint16_t)(26 * esx / 1000));
+      splash_line(ctx, center, -12, 1, -3, 10, esx, esy);
+      splash_line(ctx, center,  -3, 10, 14, -10, esx, esy);
+      break;
+    case 12: // Home
+      splash_line(ctx, center, -28, -2, 0, -28, esx, esy);
+      splash_line(ctx, center,   0, -28, 28, -2, esx, esy);
+      splash_line(ctx, center, -20, -6, -20, 24, esx, esy);
+      splash_line(ctx, center,  20, -6,  20, 24, esx, esy);
+      splash_line(ctx, center, -20, 24,  20, 24, esx, esy);
+      splash_rect(ctx, center, -6, 6, 12, 18, esx, esy);
+      break;
+    case 13: // Gear
+      graphics_context_set_stroke_width(ctx, 6);
+      graphics_draw_circle(ctx, splash_point(center, 0, 0, esx, esy), (uint16_t)(16 * esx / 1000));
+      graphics_context_set_stroke_width(ctx, 5);
+      for (uint8_t i = 0; i < 8; ++i) {
+        int32_t a = DEG_TO_TRIGANGLE(i * 45);
+        int16_t x1 = (int16_t)(18 * sin_lookup(a) / TRIG_MAX_RATIO);
+        int16_t y1 = (int16_t)(-18 * cos_lookup(a) / TRIG_MAX_RATIO);
+        int16_t x2 = (int16_t)(27 * sin_lookup(a) / TRIG_MAX_RATIO);
+        int16_t y2 = (int16_t)(-27 * cos_lookup(a) / TRIG_MAX_RATIO);
+        splash_line(ctx, center, x1, y1, x2, y2, esx, esy);
+      }
+      break;
+    case 14: // Map Pin
+      graphics_fill_circle(ctx, splash_point(center, 0, -10, esx, esy), (uint16_t)(18 * esx / 1000));
+      s_tri_points[0] = splash_point(center, -16, -2, esx, esy);
+      s_tri_points[1] = splash_point(center,  16, -2, esx, esy);
+      s_tri_points[2] = splash_point(center,   0, 28, esx, esy);
+      if (s_tri_path) { gpath_move_to(s_tri_path, GPointZero); gpath_draw_filled(ctx, s_tri_path); }
+      graphics_context_set_fill_color(ctx, GColorFromHEX(s_settings.splash_color));
+      graphics_fill_circle(ctx, splash_point(center, 0, -10, esx, esy), (uint16_t)(7 * esx / 1000));
+      graphics_context_set_fill_color(ctx, ink);
+      break;
+    case 15: // Gamepad
+      splash_rect(ctx, center, -26, -12, 52, 24, esx, esy);
+      graphics_context_set_stroke_color(ctx, GColorFromHEX(s_settings.splash_color));
+      graphics_context_set_fill_color(ctx, GColorFromHEX(s_settings.splash_color));
+      splash_line(ctx, center, -18, 0, -8, 0, esx, esy);
+      splash_line(ctx, center, -13, -5, -13, 5, esx, esy);
+      graphics_fill_circle(ctx, splash_point(center, 10, -4, esx, esy), (uint16_t)(3 * esx / 1000));
+      graphics_fill_circle(ctx, splash_point(center, 18,  4, esx, esy), (uint16_t)(3 * esx / 1000));
+      graphics_context_set_stroke_color(ctx, ink);
+      graphics_context_set_fill_color(ctx, ink);
+      break;
+    case 16: // Coffee cup
+      splash_line(ctx, center, -20, -10, 14, -10, esx, esy);
+      splash_line(ctx, center, -20, -10, -16, 18, esx, esy);
+      splash_line(ctx, center,  14, -10,  10, 18, esx, esy);
+      splash_line(ctx, center, -16,  18,  10, 18, esx, esy);
+      splash_line(ctx, center,  14,  -6,  24, -6, esx, esy);
+      splash_line(ctx, center,  24,  -6,  24,  8, esx, esy);
+      splash_line(ctx, center,  24,   8,  12,  8, esx, esy);
+      splash_line(ctx, center, -22,  24,  18, 24, esx, esy);
+      splash_line(ctx, center, -10, -24, -10, -16, esx, esy);
+      splash_line(ctx, center,   2, -24,   2, -16, esx, esy);
+      break;
+    case 17: // Run / Workout
+      graphics_fill_circle(ctx, splash_point(center, 8, -22, esx, esy), (uint16_t)(6 * esx / 1000));
+      splash_line(ctx, center,  4, -12, -4,  4, esx, esy);
+      splash_line(ctx, center,  2, -10, 18, -4, esx, esy);
+      splash_line(ctx, center,  2, -10, -14, -2, esx, esy);
+      splash_line(ctx, center, -4,   4, 14, 14, esx, esy);
+      splash_line(ctx, center, 14,  14,  8, 26, esx, esy);
+      splash_line(ctx, center, -4,   4, -18, 22, esx, esy);
+      break;
+    case 18: // Bike
+      graphics_draw_circle(ctx, splash_point(center, -18, 12, esx, esy), (uint16_t)(11 * esx / 1000));
+      graphics_draw_circle(ctx, splash_point(center,  18, 12, esx, esy), (uint16_t)(11 * esx / 1000));
+      splash_line(ctx, center, -18, 12, -2, -8, esx, esy);
+      splash_line(ctx, center,  -2, -8, 14, -8, esx, esy);
+      splash_line(ctx, center,  14, -8, 18, 12, esx, esy);
+      splash_line(ctx, center, -18, 12,  2, 12, esx, esy);
+      splash_line(ctx, center,   2, 12, 14, -8, esx, esy);
+      splash_line(ctx, center,  10, -16, 20, -16, esx, esy);
+      break;
+    case 19: // Car
+      splash_line(ctx, center, -26, 2, -18, -14, esx, esy);
+      splash_line(ctx, center, -18, -14, 18, -14, esx, esy);
+      splash_line(ctx, center,  18, -14, 26,  2, esx, esy);
+      splash_rect(ctx, center, -28, 2, 56, 14, esx, esy);
+      graphics_fill_circle(ctx, splash_point(center, -16, 18, esx, esy), (uint16_t)(6 * esx / 1000));
+      graphics_fill_circle(ctx, splash_point(center,  16, 18, esx, esy), (uint16_t)(6 * esx / 1000));
+      break;
+    case 20: // Mic
+      splash_rect(ctx, center, -8, -26, 16, 28, esx, esy);
+      graphics_draw_arc(ctx, GRect(center.x - 16, center.y - 12, 32, 26),
+                        GOvalScaleModeFitCircle, DEG_TO_TRIGANGLE(90), DEG_TO_TRIGANGLE(270));
+      splash_line(ctx, center, 0, 14, 0, 26, esx, esy);
+      splash_line(ctx, center, -12, 26, 12, 26, esx, esy);
+      break;
+    case 21: // Book
+      splash_line(ctx, center, 0, -18, 0, 22, esx, esy);
+      splash_line(ctx, center, -26, -22, 0, -18, esx, esy);
+      splash_line(ctx, center,   0, -18, 26, -22, esx, esy);
+      splash_line(ctx, center, -26, -22, -26, 18, esx, esy);
+      splash_line(ctx, center,  26, -22,  26, 18, esx, esy);
+      splash_line(ctx, center, -26,  18,   0, 22, esx, esy);
+      splash_line(ctx, center,   0,  22,  26, 18, esx, esy);
+      break;
+    case 22: // Wallet
+      splash_line(ctx, center, -26, -18, 24, -18, esx, esy);
+      splash_line(ctx, center,  24, -18, 24,  20, esx, esy);
+      splash_line(ctx, center,  24,  20, -26, 20, esx, esy);
+      splash_line(ctx, center, -26,  20, -26, -18, esx, esy);
+      splash_rect(ctx, center, 6, -4, 20, 12, esx, esy);
+      break;
+    case 23: // Camera
+      splash_rect(ctx, center, -26, -12, 52, 32, esx, esy);
+      splash_rect(ctx, center, -12, -22, 24, 10, esx, esy);
+      graphics_context_set_fill_color(ctx, GColorFromHEX(s_settings.splash_color));
+      graphics_fill_circle(ctx, splash_point(center, 0, 4, esx, esy), (uint16_t)(10 * esx / 1000));
+      graphics_context_set_fill_color(ctx, ink);
+      graphics_fill_circle(ctx, splash_point(center, 0, 4, esx, esy), (uint16_t)(5 * esx / 1000));
+      break;
+    case 24: // Rocket
+    default:
+      s_tri_points[0] = splash_point(center, 0, -30, esx, esy);
+      s_tri_points[1] = splash_point(center, 14, -6, esx, esy);
+      s_tri_points[2] = splash_point(center, -14, -6, esx, esy);
+      if (s_tri_path) { gpath_move_to(s_tri_path, GPointZero); gpath_draw_filled(ctx, s_tri_path); }
+      splash_rect(ctx, center, -12, -6, 24, 22, esx, esy);
+      splash_line(ctx, center, -12, 6, -24, 20, esx, esy);
+      splash_line(ctx, center,  12, 6,  24, 20, esx, esy);
+      splash_line(ctx, center,  -6, 20,  0, 28, esx, esy);
+      splash_line(ctx, center,   6, 20,  0, 28, esx, esy);
+      break;
+  }
+  graphics_context_set_antialiased(ctx, true);
+}
+
 static void draw_splash_content(GContext *ctx, GRect bounds, TileId tile,
                                 int16_t icon_x, int16_t icon_y, int16_t name_x, int16_t name_y,
                                 int16_t sx, int16_t sy, uint16_t anim_t) {
   GColor ink = flip_settings_splash_uses_white(&s_settings) ? GColorWhite : GColorBlack;
   GFont title_font = s_font_28_bold ? s_font_28_bold : fonts_get_system_font(FONT_KEY_GOTHIC_28_BOLD);
-  draw_splash_icon(ctx, tile, GPoint(bounds.size.w / 2 + icon_x, 88 + icon_y), sx, sy, ink, anim_t);
+  GPoint ic = GPoint(bounds.size.w / 2 + icon_x, 88 + icon_y);
+  if (tile >= TILE_COUNT && tile < TILE_TOTAL_COUNT) {
+    uint8_t idx = (uint8_t)(tile - TILE_COUNT);
+    uint8_t icon_id = idx < s_custom_apps.count ? s_custom_apps.apps[idx].icon_id : 0;
+    draw_custom_icon(ctx, icon_id, ic, sx, sy, ink, anim_t);
+  } else {
+    draw_splash_icon(ctx, tile, ic, sx, sy, ink, anim_t);
+  }
   draw_text(ctx, tile_name(tile), title_font,
             GRect(8 + name_x, 141 + name_y, bounds.size.w - 16, 38), GTextAlignmentCenter, ink);
+}
+
+static bool is_perm_status(const char *s) {
+  return s && (strncmp(s, "ALLOW", 5) == 0 || strncmp(s, "PERM", 4) == 0);
+}
+
+static void draw_perm_banner(GContext *ctx, GRect rect) {
+  ui_fill_rect(ctx, rect, GColorBlack, 8);
+  GRect inner = GRect(rect.origin.x + 2, rect.origin.y + 2, rect.size.w - 4, rect.size.h - 4);
+  ui_fill_rect(ctx, inner, GColorFromHEX(0xFFCC00), 6);
+  draw_text(ctx, "ALLOW ON PHONE", s_font_14_bold,
+            GRect(inner.origin.x + 2, inner.origin.y + 1, inner.size.w - 4, 18),
+            GTextAlignmentCenter, GColorBlack);
+  ui_text(ctx, "CHECK PEBBLE APP", (int16_t)(inner.origin.x + inner.size.w / 2),
+          (int16_t)(inner.origin.y + 20), 1, GColorBlack, (int16_t)(inner.size.w - 6));
 }
 
 static void draw_preview(GContext *ctx, GRect bounds, TileId tile) {
@@ -1045,14 +1357,39 @@ static void draw_preview(GContext *ctx, GRect bounds, TileId tile) {
   } else if (s_motion_kind == MOTION_LINGER_SNAP) {
     FlipTugFrame f = flip_linger_snap_frame(s_motion_elapsed, bounds.size.w);
     draw_splash_content(ctx, bounds, tile, f.icon_x, 0, f.name_x, 0, f.scale_x, f.scale_y, 1000);
+  } else if (s_motion_kind == MOTION_CUSTOM_LAUNCH) {
+    int16_t w = flip_linger_wipe_width(s_motion_elapsed, bounds.size.w);
+    GColor reveal_bg = flip_settings_splash_uses_white(&s_settings) ? GColorBlack : GColorWhite;
+    graphics_context_set_fill_color(ctx, reveal_bg);
+    graphics_fill_rect(ctx, bounds, 0, GCornerNone);
+    if (w > 0) {
+      graphics_context_set_fill_color(ctx, GColorFromHEX(s_settings.splash_color));
+      graphics_fill_rect(ctx, GRect(0, 0, w, bounds.size.h), 0, GCornerNone);
+      FlipTugFrame f = flip_linger_snap_frame(s_motion_elapsed, bounds.size.w);
+      draw_splash_content(ctx, bounds, tile, f.icon_x, 0, f.name_x, 0, f.scale_x, f.scale_y, 1000);
+    }
   } else if (s_motion_kind == MOTION_RETURN_CAROUSEL) {
     FlipTugFrame f = flip_return_carousel_frame(s_motion_elapsed, bounds.size.w);
     draw_splash_content(ctx, bounds, tile, f.icon_x, 0, f.name_x, 0, f.scale_x, f.scale_y, anim_t);
+  } else if (tile >= TILE_COUNT && s_custom_launching && stopwatch_now_ms() < s_custom_status_until_ms) {
+    GColor reveal_bg = flip_settings_splash_uses_white(&s_settings) ? GColorBlack : GColorWhite;
+    graphics_context_set_fill_color(ctx, reveal_bg);
+    graphics_fill_rect(ctx, bounds, 0, GCornerNone);
   } else {
+    if (s_custom_launching && stopwatch_now_ms() >= s_custom_status_until_ms) s_custom_launching = false;
     int16_t nudge = s_motion_kind == MOTION_PUNCH ? flip_punch_nudge(s_motion_elapsed) : 0;
     draw_splash_content(ctx, bounds, tile, nudge, 0, 0, 0,
                         s_motion_kind == MOTION_PUNCH ? 980 : 1000, 1000,
                         s_motion_kind == MOTION_PUNCH ? 1000 : anim_t);
+  }
+  bool show_perm = (tile >= TILE_COUNT && s_custom_perm_needed) ||
+                   (tile == TILE_PHONE && s_bt_connected && is_perm_status(s_phone_status));
+  if (show_perm) {
+    draw_perm_banner(ctx, GRect(10, (int16_t)(bounds.size.h - 46), (int16_t)(bounds.size.w - 20), 38));
+  } else if (tile >= TILE_COUNT && s_custom_status[0] && stopwatch_now_ms() < s_custom_status_until_ms) {
+    GColor ink = flip_settings_splash_uses_white(&s_settings) ? GColorWhite : GColorBlack;
+    ui_text(ctx, s_custom_status, bounds.size.w / 2, (int16_t)(bounds.size.h - 28), 1, ink,
+            bounds.size.w - 20);
   }
 }
 
@@ -1685,14 +2022,25 @@ static void draw_phone(GContext *ctx, GRect bounds) {
     fill(ctx, GRect(bx, by, 5, bh), s_bt_connected ? emerald : GColorLightGray, 1);
   }
 
-  // Bottom status pill (no redundant button hint text)
-  fill(ctx, GRect(10, 188, w - 20, 30), GColorBlack, 7);
-  const char *cta = !s_bt_connected ? "NO BT LINK" :
-                    (s_phone_ringing ? "RINGING!" : (s_phone_can_ring ? "RING PHONE" : s_phone_status));
-  GColor cta_col = !s_bt_connected ? coral :
-                   (s_phone_ringing ? GColorFromHEX(0xFFCC00) :
-                   (s_phone_can_ring ? GColorFromHEX(0x55FFAA) : GColorWhite));
-  ui_text(ctx, cta, cx, 196, 2, cta_col, w - 28);
+  // Bottom status area: show unmistakable permission banner when FindMyPhone is not granted.
+  bool perm_needed = s_bt_connected && is_perm_status(s_phone_status);
+  if (perm_needed) {
+    draw_perm_banner(ctx, GRect(10, 184, (int16_t)(w - 20), 38));
+  } else {
+    fill(ctx, GRect(10, 188, w - 20, 30), GColorBlack, 7);
+    bool has_custom_status = s_phone_status[0] &&
+                             strcmp(s_phone_status, "READY") != 0 &&
+                             strcmp(s_phone_status, "WAITING") != 0;
+    const char *cta = !s_bt_connected ? "NO BT LINK" :
+                      (s_phone_ringing ? "RINGING!" :
+                      (!s_phone_can_ring ? s_phone_status :
+                      (has_custom_status ? s_phone_status : "RING PHONE")));
+    bool is_ok_cta = strcmp(cta, "RING PHONE") == 0;
+    GColor cta_col = !s_bt_connected ? coral :
+                     (s_phone_ringing ? GColorFromHEX(0xFFCC00) :
+                     (is_ok_cta ? GColorFromHEX(0x55FFAA) : GColorWhite));
+    ui_text(ctx, cta, cx, 196, 2, cta_col, w - 28);
+  }
 
   utility_rail(ctx, bounds, UI_REFRESH, s_phone_ringing ? UI_STOP : UI_BELL, UI_NONE, false);
 }
@@ -1853,6 +2201,14 @@ static int16_t world_clock_home_offset_min(time_t now) {
   return s_settings.wc_offset_min[0];
 }
 
+static void world_clock_select_city(uint8_t next_sel, int8_t dir) {
+  if (next_sel >= FLIP_WC_CITY_COUNT || next_sel == s_wc.selected) return;
+  s_wc_prev_sel = s_wc.selected;
+  s_wc.selected = next_sel;
+  s_persist_dirty |= DIRTY_WC;
+  feedback_start(FEEDBACK_WC, 220, dir);
+}
+
 static void draw_world_clock(GContext *ctx, GRect bounds) {
   int16_t w = bounds.size.w - ACTION_BAR_WIDTH, cx = w / 2;
   GColor bg = GColorFromHEX(0x0055AA);
@@ -1867,39 +2223,84 @@ static void draw_world_clock(GContext *ctx, GRect bounds) {
   ui_text(ctx, "WORLD CLOCK", cx, 14, 2, GColorWhite, w - 12);
 
   uint8_t sel = s_wc.selected < FLIP_WC_CITY_COUNT ? s_wc.selected : 0;
-  WorldClockView hero;
-  world_clock_compute(now, home_off, s_settings.wc_offset_min[sel], s_wc.scrub_hours, &hero);
-  char val[24], off_buf[16];
-  world_clock_format_offset(hero.diff_min, off_buf, sizeof(off_buf));
+  uint8_t prev_sel = s_wc_prev_sel < FLIP_WC_CITY_COUNT ? s_wc_prev_sel : sel;
 
-  fill(ctx, GRect(10, 38, w - 20, 90), GColorWhite, 9);
-  draw_text(ctx, s_settings.wc_label[sel], s_font_14_bold,
-            GRect(18, 43, 88, 18), GTextAlignmentLeft, bg);
-  ui_text_align(ctx, off_buf, w - 18, 47, 1, GColorDarkGray, 48, 1);
-  snprintf(val, sizeof(val), "%02u:%02u", (unsigned)hero.hour24, (unsigned)hero.minute);
-  ui_text(ctx, val, cx, 71, 4, GColorBlack, w - 28);
-  if (s_wc.scrubbing) {
-    if (s_wc.scrub_hours == 0) snprintf(val, sizeof(val), "SCRUB LIVE");
-    else snprintf(val, sizeof(val), "SCRUB %+dH", (int)s_wc.scrub_hours);
-    ui_text(ctx, val, cx, 108, 1, amber, w - 28);
+  // Reserved bounce curve: blend cubic ease-out with subtle ease-out-back (~3% overshoot).
+  int16_t p = 1000;
+  if (s_feedback == FEEDBACK_WC && s_feedback_duration > 0 && prev_sel != sel) {
+    uint16_t t = (uint16_t)((uint32_t)s_feedback_elapsed * 1000 / s_feedback_duration);
+    if (t > 1000) t = 1000;
+    int16_t cubic = flip_ease_out_cubic(t);
+    int16_t back = flip_ease_out_back(t);
+    p = (int16_t)((cubic * 2 + back) / 3);
   } else {
-    snprintf(val, sizeof(val), "%s - %s", world_clock_wday_name(hero.wday),
-             hero.is_day ? "DAY" : "NIGHT");
-    ui_text(ctx, val, cx, 108, 1, GColorDarkGray, w - 28);
+    prev_sel = sel;
   }
 
-  uint8_t row = 0;
-  for (uint8_t i = 0; i < FLIP_WC_CITY_COUNT && row < 2; ++i) {
-    if (i == sel) continue;
+  const int16_t top_y = 38;
+  const int16_t gap = 6;
+  const int16_t big_h = 90;
+  const int16_t small_h = 38;
+  int16_t card_h[FLIP_WC_CITY_COUNT];
+  int16_t card_y[FLIP_WC_CITY_COUNT];
+  int16_t cur_y = top_y;
+  for (uint8_t i = 0; i < FLIP_WC_CITY_COUNT; ++i) {
+    int16_t from_h = (i == prev_sel) ? big_h : small_h;
+    int16_t to_h = (i == sel) ? big_h : small_h;
+    int16_t h = (int16_t)(from_h + (int32_t)(to_h - from_h) * p / 1000);
+    if (h < 32) h = 32;
+    if (h > 95) h = 95;
+    card_h[i] = h;
+    card_y[i] = cur_y;
+    cur_y = (int16_t)(cur_y + h + gap);
+  }
+
+  char val[24], off_buf[16];
+  for (uint8_t i = 0; i < FLIP_WC_CITY_COUNT; ++i) {
     WorldClockView v;
     world_clock_compute(now, home_off, s_settings.wc_offset_min[i], s_wc.scrub_hours, &v);
-    int16_t ry = 136 + row * 42;
-    fill(ctx, GRect(10, ry, w - 20, 36), sub_bg, 7);
+    int16_t ry = card_y[i];
+    int16_t rh = card_h[i];
+    int32_t exp = (int32_t)(rh - small_h) * 1000 / (big_h - small_h);
+    if (exp < 0) exp = 0;
+    if (exp > 1000) exp = 1000;
+
+    bool is_white = (i == sel && p >= 250) || (i == prev_sel && p < 250);
+    GRect card = GRect(10, ry, w - 20, rh);
+    fill(ctx, card, is_white ? GColorWhite : sub_bg, is_white ? 9 : 7);
+    ui_clip_set(card);
+
+    int16_t label_y = (int16_t)(ry + 5 + (9 - 5) * (1000 - exp) / 1000);
     draw_text(ctx, s_settings.wc_label[i], s_font_14_bold,
-              GRect(18, ry + 9, 82, 18), GTextAlignmentLeft, sub_txt);
+              GRect(18, label_y, 88, 18), GTextAlignmentLeft,
+              is_white ? bg : sub_txt);
+
     snprintf(val, sizeof(val), "%02u:%02u", (unsigned)v.hour24, (unsigned)v.minute);
-    ui_text_align(ctx, val, w - 18, ry + 11, 2, GColorWhite, 64, 1);
-    ++row;
+    if (exp >= 550) {
+      world_clock_format_offset(v.diff_min, off_buf, sizeof(off_buf));
+      ui_text_align(ctx, off_buf, w - 18, (int16_t)(ry + 9), 1,
+                    is_white ? GColorDarkGray : sub_txt, 48, 1);
+      int16_t time_y = (int16_t)(ry + 33 + (1000 - exp) * 6 / 1000);
+      ui_text(ctx, val, cx, time_y, 4, is_white ? GColorBlack : GColorWhite, w - 28);
+      if (rh >= 78) {
+        int16_t sub_y = (int16_t)(ry + rh - 20);
+        if (s_wc.scrubbing) {
+          if (s_wc.scrub_hours == 0) snprintf(val, sizeof(val), "SCRUB LIVE");
+          else snprintf(val, sizeof(val), "SCRUB %+dH", (int)s_wc.scrub_hours);
+          ui_text(ctx, val, cx, sub_y, 1, amber, w - 28);
+        } else {
+          snprintf(val, sizeof(val), "%s - %s", world_clock_wday_name(v.wday),
+                   v.is_day ? "DAY" : "NIGHT");
+          ui_text(ctx, val, cx, sub_y, 1, is_white ? GColorDarkGray : sub_txt, w - 28);
+        }
+      }
+    } else {
+      int16_t time_y = (int16_t)(ry + (rh - 14) / 2);
+      ui_text_align(ctx, val, w - 18, time_y, 2,
+                    is_white ? GColorBlack : GColorWhite, 64, 1);
+    }
+
+    ui_clip_clear();
   }
 
   utility_rail(ctx, bounds, s_wc.scrubbing ? UI_PLUS : UI_UP,
@@ -2025,6 +2426,30 @@ static void activate_tile(void) {
     }
   } else if (s_tile == TILE_TIP) {
     enter_screen(SCREEN_TIP);
+  } else if (s_tile == TILE_WORLD_CLOCK) {
+    enter_screen(SCREEN_WORLD_CLOCK);
+  } else if (s_tile >= TILE_COUNT && s_tile < TILE_TOTAL_COUNT) {
+    uint8_t slot = (uint8_t)(s_tile - TILE_COUNT);
+    light_enable_interaction();
+    if (!s_bt_connected) {
+      s_custom_launching = false;
+      snprintf(s_custom_status, sizeof(s_custom_status), "NO BT LINK");
+      s_custom_status_until_ms = stopwatch_now_ms() + 2600;
+    } else if (send_watch_request(MESSAGE_KEY_LaunchCustomApp, (int32_t)slot)) {
+      vibes_short_pulse();
+      s_custom_status_until_ms = stopwatch_now_ms() + 2600;
+      if (!s_custom_perm_needed) {
+        s_custom_status[0] = '\0';
+        s_custom_launching = true;
+        start_preview_motion(MOTION_CUSTOM_LAUNCH, FLIP_LINGER_SNAP_MS);
+      }
+    } else {
+      s_custom_launching = false;
+      snprintf(s_custom_status, sizeof(s_custom_status), "BUSY");
+      s_custom_status_until_ms = stopwatch_now_ms() + 2600;
+    }
+    s_dwell_suppressed = true;
+    if (s_canvas) layer_mark_dirty(s_canvas);
   } else {
     enter_screen(SCREEN_WORLD_CLOCK);
   }
@@ -2163,6 +2588,14 @@ static void cancel_motion(void) {
 static void complete_motion(void) {
   if (s_exiting) { complete_exit(); return; }
   MotionKind finished = s_motion_kind;
+  if (finished == MOTION_LINGER_TUG && s_screen == SCREEN_PREVIEW && !s_dwell_suppressed) {
+    // Transition directly into launch sweep with zero 1-frame reset to x=0.
+    stop_app_timer(&s_motion_timer);
+    s_linger_snapping = true;
+    activate_tile();
+    s_linger_snapping = false;
+    return;
+  }
   cancel_motion();
   if ((finished == MOTION_POGO || finished == MOTION_RETURN_CAROUSEL) &&
       s_screen == SCREEN_PREVIEW) {
@@ -2172,10 +2605,6 @@ static void complete_motion(void) {
     if (finished == MOTION_POGO && !s_dwell_suppressed) {
       start_preview_dwell();
     }
-  } else if (finished == MOTION_LINGER_TUG && s_screen == SCREEN_PREVIEW && !s_dwell_suppressed) {
-    s_linger_snapping = true;
-    activate_tile();
-    s_linger_snapping = false;
   }
 }
 
@@ -2215,10 +2644,10 @@ static void motion_tick(void *context) {
     int32_t progress = 1000 - remaining * remaining / 1000 * remaining / 1000;
     int16_t travel = bounds.size.h * progress / 1000;
     layer_set_frame(s_canvas, GRect(0, s_motion_direction * (bounds.size.h - travel),
-                                   bounds.size.w, bounds.size.h));
+                                    bounds.size.w, bounds.size.h));
     if (s_motion_has_previous)
       layer_set_frame(s_previous_canvas, GRect(0, -s_motion_direction * travel,
-                                              bounds.size.w, bounds.size.h));
+                                               bounds.size.w, bounds.size.h));
   } else if (s_motion_kind == MOTION_PUNCH) {
     int16_t width = flip_punch_width(s_motion_elapsed, bounds.size.w);
     layer_set_frame(s_previous_clip, GRect(0, 0, width, bounds.size.h));
@@ -2241,10 +2670,11 @@ static void motion_tick(void *context) {
     layer_mark_dirty(s_canvas);
   }
   s_motion_timer = app_timer_register(flip_motion_next_delay(s_motion_elapsed, s_motion_duration),
-                                     motion_tick, NULL);
+                                      motion_tick, NULL);
 }
 
 static void start_motion(ScreenId old_screen, TileId old_tile, int8_t direction) {
+  s_custom_launching = false;
   cancel_motion();
   ScreenLayerData *old_data = screen_layer_data(s_previous_canvas);
   *old_data = *screen_layer_data(s_canvas);
@@ -2378,7 +2808,7 @@ static void preview_navigate(ButtonId pressed) {
   s_dwell_suppressed = false;
   stop_app_timer(&s_dwell_timer);
   ++s_dwell_generation;
-  int direction = pressed == s_forward_button ? 1 : -1;
+  int direction = pressed == BUTTON_ID_DOWN ? 1 : -1;
   TileId old_tile = s_tile;
   s_tile = adjacent_enabled_tile(s_tile, direction);
   if (s_tile == old_tile) {
@@ -2510,6 +2940,7 @@ static void lantern_change(bool toggle, int8_t direction) {
 }
 
 static bool accept_direction_click(ClickRecognizerRef recognizer) {
+  if (!recognizer) return true;
   ButtonId button = click_recognizer_get_button_id(recognizer);
   if (!click_recognizer_is_repeating(recognizer)) {
     s_direction_pressed_here[button] = true;
@@ -2574,7 +3005,7 @@ static void up_click(ClickRecognizerRef recognizer, void *context) {
     }
     if (s_canvas) layer_mark_dirty(s_canvas);
   } else if (s_screen == SCREEN_METRONOME) {
-    int16_t step = click_recognizer_is_repeating(recognizer) ? 5 : 1;
+    int16_t step = (recognizer && click_recognizer_is_repeating(recognizer)) ? 5 : 1;
     int32_t next = (int32_t)s_metro.bpm + step;
     if (next > METRONOME_MAX_BPM) next = METRONOME_MAX_BPM;
     if (next != s_metro.bpm) {
@@ -2590,7 +3021,7 @@ static void up_click(ClickRecognizerRef recognizer, void *context) {
       interval_event_foreground(evt);
     }
   } else if (s_screen == SCREEN_TIP) {
-    if (tip_model_adjust(&s_tip, 1, click_recognizer_is_repeating(recognizer))) {
+    if (tip_model_adjust(&s_tip, 1, (recognizer && click_recognizer_is_repeating(recognizer)))) {
       s_persist_dirty |= DIRTY_TIP;
       feedback_start(FEEDBACK_FIELD, 110, -1);
     }
@@ -2598,9 +3029,8 @@ static void up_click(ClickRecognizerRef recognizer, void *context) {
     if (s_wc.scrubbing) {
       if (world_clock_model_adjust_scrub(&s_wc, 1) && s_canvas) layer_mark_dirty(s_canvas);
     } else {
-      world_clock_model_cycle_city(&s_wc, -1);
-      s_persist_dirty |= DIRTY_WC;
-      if (s_canvas) layer_mark_dirty(s_canvas);
+      uint8_t next = (uint8_t)((s_wc.selected + FLIP_WC_CITY_COUNT - 1) % FLIP_WC_CITY_COUNT);
+      world_clock_select_city(next, -1);
     }
 
   } else if (s_screen == SCREEN_STOPWATCH_REVIEW) {
@@ -2658,7 +3088,7 @@ static void down_click(ClickRecognizerRef recognizer, void *context) {
     dice_model_cycle_mode(&s_dice, 1);
     dice_roll_start(1);
   } else if (s_screen == SCREEN_METRONOME) {
-    int16_t step = click_recognizer_is_repeating(recognizer) ? -5 : -1;
+    int16_t step = (recognizer && click_recognizer_is_repeating(recognizer)) ? -5 : -1;
     int32_t next = (int32_t)s_metro.bpm + step;
     if (next < METRONOME_MIN_BPM) next = METRONOME_MIN_BPM;
     if (next != s_metro.bpm) {
@@ -2677,7 +3107,7 @@ static void down_click(ClickRecognizerRef recognizer, void *context) {
       schedule_refresh();
     }
   } else if (s_screen == SCREEN_TIP) {
-    if (tip_model_adjust(&s_tip, -1, click_recognizer_is_repeating(recognizer))) {
+    if (tip_model_adjust(&s_tip, -1, (recognizer && click_recognizer_is_repeating(recognizer)))) {
       s_persist_dirty |= DIRTY_TIP;
       feedback_start(FEEDBACK_FIELD, 110, 1);
     }
@@ -2685,9 +3115,8 @@ static void down_click(ClickRecognizerRef recognizer, void *context) {
     if (s_wc.scrubbing) {
       if (world_clock_model_adjust_scrub(&s_wc, -1) && s_canvas) layer_mark_dirty(s_canvas);
     } else {
-      world_clock_model_cycle_city(&s_wc, 1);
-      s_persist_dirty |= DIRTY_WC;
-      if (s_canvas) layer_mark_dirty(s_canvas);
+      uint8_t next = (uint8_t)((s_wc.selected + 1) % FLIP_WC_CITY_COUNT);
+      world_clock_select_city(next, 1);
     }
 
   } else if (s_screen == SCREEN_STOPWATCH_REVIEW) {
@@ -2760,18 +3189,22 @@ static void select_click(ClickRecognizerRef recognizer, void *context) {
       layer_mark_dirty(s_canvas);
     }
   } else if (s_screen == SCREEN_PHONE) {
-    if (s_phone_can_ring) {
+    if (!s_bt_connected) {
+      snprintf(s_phone_status, sizeof(s_phone_status), "NO BT LINK");
+    } else {
       int32_t cmd = s_phone_ringing ? 0 : 1;
       if (send_watch_request(MESSAGE_KEY_PhoneAction, cmd)) {
-        s_phone_ringing = (uint8_t)cmd;
-        snprintf(s_phone_status, sizeof(s_phone_status), cmd ? "RINGING!" : "READY");
+        if (cmd == 1 && (!s_phone_can_ring || is_perm_status(s_phone_status))) {
+          s_phone_ringing = 0;
+          snprintf(s_phone_status, sizeof(s_phone_status), "ALLOW ON PHONE");
+        } else {
+          s_phone_ringing = (uint8_t)cmd;
+          snprintf(s_phone_status, sizeof(s_phone_status), cmd ? "RINGING!" : "RING PHONE");
+        }
         vibes_short_pulse();
       } else {
         snprintf(s_phone_status, sizeof(s_phone_status), "BUSY");
       }
-    } else {
-      snprintf(s_phone_status, sizeof(s_phone_status),
-               send_watch_request(MESSAGE_KEY_PhoneAction, 2) ? "CHECKING" : "BUSY");
     }
     if (s_canvas) layer_mark_dirty(s_canvas);
   } else if (s_screen == SCREEN_METRONOME) {
@@ -2837,44 +3270,169 @@ static void select_long_click(ClickRecognizerRef recognizer, void *context) {
 }
 
 #ifdef PBL_TOUCH
+static int8_t touch_rail_slot_for_point(int16_t x, int16_t y, GRect bounds) {
+  if (!screen_has_rail()) return -1;
+  // Generous 44px touch column along the right edge covering the 34px utility rail.
+  if (x < bounds.size.w - ACTION_BAR_WIDTH - 10) return -1;
+  int16_t third = bounds.size.h / 3;
+  if (y < third) return 0;
+  if (y < third * 2) return 1;
+  return 2;
+}
+
+static void touch_rail_release(void) {
+  if (s_touch_rail_slot < 0) return;
+  uint8_t idx = (uint8_t)s_touch_rail_slot;
+  s_touch_rail_slot = -1;
+  s_rail_held_mask &= (uint8_t)~(1u << idx);
+  s_rail_release_ms[idx] = stopwatch_now_ms();
+  if (screen_has_rail() && !s_rail_timer) {
+    s_rail_timer = app_timer_register(MOTION_FRAME_MS, rail_anim_tick, NULL);
+  }
+  if (s_canvas) layer_mark_dirty(s_canvas);
+}
+
 static void touch_handler(const TouchEvent *event, void *context) {
   (void)context;
   if (!event || s_exiting || !s_in_focus || !s_settings.touch_enabled) return;
   if (event->non_navigational) return;
+  GRect bounds = s_canvas ? layer_get_bounds(s_canvas) : GRect(0, 0, 200, 228);
+
   if (event->type == TouchEvent_Touchdown) {
     s_touch_active = true;
     s_touch_x0 = event->x;
     s_touch_y0 = event->y;
-  } else if (event->type == TouchEvent_Liftoff && s_touch_active) {
+    s_touch_rail_slot = touch_rail_slot_for_point(event->x, event->y, bounds);
+    if (s_touch_rail_slot >= 0) {
+      s_rail_held_mask |= (uint8_t)(1u << (uint8_t)s_touch_rail_slot);
+      if (s_canvas) layer_mark_dirty(s_canvas);
+    }
+    return;
+  }
+
+  if (event->type == TouchEvent_Liftoff && s_touch_active) {
     s_touch_active = false;
+    int8_t rail_slot = s_touch_rail_slot;
+    touch_rail_release();
+
     int16_t dx = event->x - s_touch_x0;
     int16_t dy = event->y - s_touch_y0;
     int16_t adx = dx < 0 ? -dx : dx;
     int16_t ady = dy < 0 ? -dy : dy;
+    bool is_tap = adx < 26 && ady < 26;
+    bool is_vswipe = ady >= 30 && ady > adx;
+    bool is_hswipe = adx >= 36 && adx > ady;
+
+    // 1. Side-button rail tap (works identically to UP / SELECT / DOWN on every utility with a rail)
+    if (rail_slot >= 0 && is_tap) {
+      if (rail_slot == 0) up_click(NULL, NULL);
+      else if (rail_slot == 1) select_click(NULL, NULL);
+      else down_click(NULL, NULL);
+      flush_dirty_persist();
+      return;
+    }
+
+    // 2. Left-edge swipe right -> Back (on utility screens)
+    if (s_screen != SCREEN_PREVIEW && s_touch_x0 < 24 && dx >= 48 && adx > ady * 2) {
+      back_click(NULL, NULL);
+      return;
+    }
+
+    // 3. Per-screen direct touch controls on the main content area
     if (s_screen == SCREEN_PREVIEW) {
-      if (ady >= 30 && ady > adx) {
+      if (is_vswipe) {
         preview_navigate(dy < 0 ? BUTTON_ID_DOWN : BUTTON_ID_UP);
-      } else if (adx < 24 && ady < 24) {
-        stop_app_timer(&s_dwell_timer);
-        ++s_dwell_generation;
-        cancel_motion();
-        activate_tile();
+      } else if (is_tap) {
+        select_click(NULL, NULL);
       }
-    } else if (s_screen == SCREEN_FLASHLIGHT) {
-      if (ady >= 30 && ady > adx) {
-        lantern_change(false, dy < 0 ? 1 : -1);
-      } else if (adx < 24 && ady < 24) {
-        lantern_change(true, 0);
+    } else if (s_screen == SCREEN_TIMER_MENU) {
+      if (is_vswipe) {
+        move_timer_selection(dy < 0 ? 1 : -1);
+      } else if (is_tap && event->y >= 40) {
+        int16_t row = (event->y - 43) / 43;
+        if (row < 0) row = 0;
+        if (row > 3) row = 3;
+        s_menu_row = (uint8_t)row;
+        start_selected_timer();
       }
-    } else if (s_screen == SCREEN_TALLY) {
-      if (adx < 24 && ady < 24 && event->x < 166) {
-        if (event->y < 114) {
-          if (tally_model_increment(&s_tally)) feedback_start(FEEDBACK_FIELD, 120, -1);
+    } else if (s_screen == SCREEN_TIMER_CUSTOM_MIN || s_screen == SCREEN_TIMER_CUSTOM_SEC) {
+      if (is_vswipe) {
+        if (dy < 0) up_click(NULL, NULL);
+        else down_click(NULL, NULL);
+      } else if (is_tap) {
+        bool tapped_min = event->x < bounds.size.w / 2;
+        if (tapped_min && s_screen == SCREEN_TIMER_CUSTOM_SEC) {
+          switch_custom_field(SCREEN_TIMER_CUSTOM_MIN);
+        } else if (!tapped_min && s_screen == SCREEN_TIMER_CUSTOM_MIN) {
+          switch_custom_field(SCREEN_TIMER_CUSTOM_SEC);
         } else {
-          if (tally_model_decrement(&s_tally)) feedback_start(FEEDBACK_FIELD, 120, 1);
+          select_click(NULL, NULL);
         }
       }
+    } else if (s_screen == SCREEN_FLASHLIGHT) {
+      if (is_vswipe) lantern_change(false, dy < 0 ? 1 : -1);
+      else if (is_tap) lantern_change(true, 0);
+    } else if (s_screen == SCREEN_TALLY) {
+      if (is_hswipe) {
+        select_click(NULL, NULL);
+      } else if (is_tap) {
+        if (event->y < bounds.size.h / 2) up_click(NULL, NULL);
+        else down_click(NULL, NULL);
+      }
+    } else if (s_screen == SCREEN_DICE || s_screen == SCREEN_STOPWATCH_REVIEW ||
+               s_screen == SCREEN_TIP) {
+      if (is_vswipe) {
+        if (dy < 0) up_click(NULL, NULL);
+        else down_click(NULL, NULL);
+      } else if (is_tap) {
+        select_click(NULL, NULL);
+      }
+    } else if (s_screen == SCREEN_METRONOME) {
+      if (is_vswipe) {
+        int32_t next = (int32_t)s_metro.bpm + (dy < 0 ? 5 : -5);
+        if (next < METRONOME_MIN_BPM) next = METRONOME_MIN_BPM;
+        if (next > METRONOME_MAX_BPM) next = METRONOME_MAX_BPM;
+        if (next != s_metro.bpm) {
+          s_metro.bpm = (uint8_t)next;
+          s_persist_dirty |= DIRTY_METRO;
+          metronome_reschedule_if_running();
+          feedback_start(FEEDBACK_FIELD, 120, dy < 0 ? -1 : 1);
+        }
+      } else if (is_tap) {
+        select_click(NULL, NULL);
+      }
+    } else if (s_screen == SCREEN_WORLD_CLOCK) {
+      if (s_wc.scrubbing) {
+        if (is_vswipe) {
+          if (dy < 0) up_click(NULL, NULL);
+          else down_click(NULL, NULL);
+        } else if (is_tap) {
+          select_click(NULL, NULL);
+        }
+      } else if (is_vswipe) {
+        if (dy < 0) down_click(NULL, NULL);
+        else up_click(NULL, NULL);
+      } else if (is_tap) {
+        // Hit-test the 3 in-place city cards (top_y=38, gap=6, big_h=90, small_h=38).
+        int16_t cur_y = 38;
+        for (uint8_t i = 0; i < FLIP_WC_CITY_COUNT; ++i) {
+          int16_t h = (i == s_wc.selected) ? 90 : 38;
+          if (event->y >= cur_y && event->y < cur_y + h + 4) {
+            if (i == s_wc.selected) {
+              select_click(NULL, NULL);
+            } else {
+              world_clock_select_city(i, i > s_wc.selected ? 1 : -1);
+            }
+            break;
+          }
+          cur_y = (int16_t)(cur_y + h + 6);
+        }
+      }
+    } else if (is_tap) {
+      // Timer Live/Done, Stopwatch/Summary, Pomodoro, Compass, Find Phone, Interval
+      select_click(NULL, NULL);
     }
+    flush_dirty_persist();
   }
 }
 #endif
@@ -2882,17 +3440,17 @@ static void touch_handler(const TouchEvent *event, void *context) {
 static void touch_sync(void) {
 #ifdef PBL_TOUCH
   bool want = s_settings.touch_enabled && s_in_focus && !s_exiting &&
-              touch_service_is_enabled() &&
-              (s_screen == SCREEN_PREVIEW || s_screen == SCREEN_TALLY ||
-               s_screen == SCREEN_FLASHLIGHT);
+              touch_service_is_enabled();
   if (want && !s_touch_subscribed) {
     touch_service_subscribe(touch_handler, NULL);
     s_touch_subscribed = true;
     s_touch_active = false;
+    s_touch_rail_slot = -1;
   } else if (!want && s_touch_subscribed) {
     touch_service_unsubscribe();
     s_touch_subscribed = false;
     s_touch_active = false;
+    s_touch_rail_slot = -1;
   }
 #endif
 }
@@ -3145,8 +3703,29 @@ static bool tuple_read_int(const Tuple *t, int32_t *out) {
 }
 
 static void set_tile_enabled(TileId tile, bool enabled) {
-  if (enabled) s_settings.enabled_mask |= (uint16_t)(1u << tile);
-  else s_settings.enabled_mask &= (uint16_t)~(1u << tile);
+  if (tile >= TILE_TOTAL_COUNT) return;
+  if (enabled) s_settings.enabled_mask |= (1u << (uint8_t)tile);
+  else s_settings.enabled_mask &= ~(1u << (uint8_t)tile);
+}
+
+static void parse_custom_app_labels(const char *packed, FlipCustomApps *apps) {
+  uint8_t idx = 0;
+  const char *p = packed;
+  if (!packed || !packed[0]) {
+    apps->count = 0;
+    return;
+  }
+  while (idx < FLIP_CUSTOM_APP_MAX) {
+    const char *sep = strchr(p, '|');
+    size_t len = sep ? (size_t)(sep - p) : strlen(p);
+    if (len >= FLIP_CUSTOM_LABEL_LEN) len = FLIP_CUSTOM_LABEL_LEN - 1;
+    memcpy(apps->apps[idx].label, p, len);
+    apps->apps[idx].label[len] = '\0';
+    ++idx;
+    if (!sep) break;
+    p = sep + 1;
+  }
+  apps->count = idx;
 }
 
 static void inbox_received_handler(DictionaryIterator *iter, void *context) {
@@ -3176,6 +3755,44 @@ static void inbox_received_handler(DictionaryIterator *iter, void *context) {
     snprintf(s_phone_status, sizeof(s_phone_status), "%s", tuple->value->cstring);
     got_plugin_update = true;
   }
+  if ((tuple = dict_find(iter, MESSAGE_KEY_CustomAppStatus)) && tuple->type == TUPLE_CSTRING) {
+    const char *msg = tuple->value->cstring;
+    if (!msg || !msg[0]) {
+      s_custom_perm_needed = false;
+      s_custom_status[0] = '\0';
+      s_custom_status_until_ms = 0;
+    } else if (is_perm_status(msg)) {
+      s_custom_launching = false;
+      s_custom_perm_needed = true;
+      snprintf(s_custom_status, sizeof(s_custom_status), "%s", msg);
+      s_custom_status_until_ms = 0;
+    } else {
+      s_custom_launching = false;
+      snprintf(s_custom_status, sizeof(s_custom_status), "%s", msg);
+      s_custom_status_until_ms = stopwatch_now_ms() + 3000;
+    }
+    got_plugin_update = true;
+  }
+
+  bool got_custom_apps = false;
+  FlipCustomApps custom_before = s_custom_apps;
+  if ((tuple = dict_find(iter, MESSAGE_KEY_CustomAppLabels)) && tuple->type == TUPLE_CSTRING) {
+    parse_custom_app_labels(tuple->value->cstring, &s_custom_apps);
+    got_custom_apps = true;
+  }
+  if ((tuple = dict_find(iter, MESSAGE_KEY_CustomAppIcons)) && tuple->type == TUPLE_BYTE_ARRAY) {
+    uint8_t n = tuple->length < FLIP_CUSTOM_APP_MAX ? (uint8_t)tuple->length : FLIP_CUSTOM_APP_MAX;
+    for (uint8_t i = 0; i < n; ++i) {
+      s_custom_apps.apps[i].icon_id = tuple->value->data[i];
+    }
+    got_custom_apps = true;
+  }
+  if (got_custom_apps) {
+    flip_custom_apps_sanitize(&s_custom_apps);
+    if (memcmp(&custom_before, &s_custom_apps, sizeof(FlipCustomApps)) != 0) {
+      flip_custom_apps_save(&s_custom_apps);
+    }
+  }
 
   bool got_settings = false;
   FlipSettings before = s_settings;
@@ -3193,14 +3810,33 @@ static void inbox_received_handler(DictionaryIterator *iter, void *context) {
       MESSAGE_KEY_TileMetronomeEnabled, MESSAGE_KEY_TileIntervalEnabled,
       MESSAGE_KEY_TileTipEnabled, MESSAGE_KEY_TileWorldClockEnabled,
   };
-  for (uint8_t i = 0; i < TILE_COUNT; ++i) {
-    if (tuple_read_int(dict_find(iter, order_keys[i]), &val)) {
-      s_settings.tile_order[i] = (uint8_t)val;
-      got_settings = true;
+  if ((tuple = dict_find(iter, MESSAGE_KEY_CarouselOrder)) && tuple->type == TUPLE_BYTE_ARRAY &&
+      tuple->length > 0) {
+    s_settings.enabled_mask = 0;
+    uint8_t write = 0;
+    uint32_t seen = 0;
+    for (uint16_t i = 0; i < tuple->length && write < TILE_TOTAL_COUNT; ++i) {
+      uint8_t tid = tuple->value->data[i];
+      if (tid < TILE_TOTAL_COUNT && !(seen & (1u << tid))) {
+        seen |= (1u << tid);
+        s_settings.tile_order[write++] = tid;
+        s_settings.enabled_mask |= (1u << tid);
+      }
     }
-    if (tuple_read_int(dict_find(iter, enable_keys[i]), &val)) {
-      set_tile_enabled((TileId)i, val != 0);
-      got_settings = true;
+    for (uint8_t tid = 0; tid < TILE_TOTAL_COUNT && write < TILE_TOTAL_COUNT; ++tid) {
+      if (!(seen & (1u << tid))) s_settings.tile_order[write++] = tid;
+    }
+    got_settings = true;
+  } else {
+    for (uint8_t i = 0; i < TILE_COUNT; ++i) {
+      if (tuple_read_int(dict_find(iter, order_keys[i]), &val)) {
+        s_settings.tile_order[i] = (uint8_t)val;
+        got_settings = true;
+      }
+      if (tuple_read_int(dict_find(iter, enable_keys[i]), &val)) {
+        set_tile_enabled((TileId)i, val != 0);
+        got_settings = true;
+      }
     }
   }
   if (tuple_read_int(dict_find(iter, MESSAGE_KEY_LingerTenths), &val)) {
@@ -3306,7 +3942,7 @@ static void inbox_received_handler(DictionaryIterator *iter, void *context) {
     flip_settings_sanitize(&s_settings);
     // Avoid snapping launch motion, rewriting flash, or clobbering on-watch tweaks when unchanged.
     if (memcmp(&before, &s_settings, sizeof(FlipSettings)) == 0) {
-      if (got_plugin_update && s_canvas) layer_mark_dirty(s_canvas);
+      if ((got_plugin_update || got_custom_apps) && s_canvas) layer_mark_dirty(s_canvas);
       return;
     }
     cancel_motion();
@@ -3390,6 +4026,9 @@ static void window_load(Window *window) {
   data->lantern_color = s_lantern_color;
   layer_set_update_proc(s_canvas, canvas_update);
   layer_add_child(root, s_canvas);
+#ifdef PBL_TOUCH
+  window_set_touch_bridge_disabled(window, true);
+#endif
   touch_sync();
   start_launch_motion();
 }
@@ -3459,6 +4098,7 @@ static void init(void) {
   timer_model_load(&s_timer);
   stopwatch_model_load(&s_stopwatch);
   flip_settings_load(&s_settings);
+  flip_custom_apps_load(&s_custom_apps);
   tally_model_load(&s_tally);
   pomodoro_model_load(&s_pomo, s_settings.pomo_work_min, s_settings.pomo_rounds);
   dice_model_init(&s_dice, (uint32_t)stopwatch_now_ms());
@@ -3472,7 +4112,7 @@ static void init(void) {
   int saved_color = persist_read_int(400);
   s_lantern_color = saved_color >= 0 && saved_color < 3 ? saved_color : 0;
   s_forward_button = determine_forward_button();
-  s_tile = first_enabled_tile();
+  s_tile = (s_forward_button == BUTTON_ID_UP) ? last_enabled_tile() : first_enabled_tile();
   s_screen = initial_wakeup_screen();
   if (s_screen == SCREEN_TIMER_DONE) {
     s_tile = TILE_TIMER;
@@ -3496,7 +4136,7 @@ static void init(void) {
   wakeup_service_subscribe(wakeup_handler);
   app_focus_service_subscribe_handlers((AppFocusHandlers){.will_focus = app_focus_handler, .did_focus = app_did_focus});
   app_message_register_inbox_received(inbox_received_handler);
-  app_message_open(1024, 128);
+  app_message_open(1536, 128);
   s_window = window_create();
   window_set_background_color(s_window, GColorBlack);
   window_set_click_config_provider(s_window, click_config_provider);

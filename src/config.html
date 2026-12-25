@@ -351,8 +351,8 @@
   .pbl-list-item {
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 8px 2px 8px 0;
+    gap: 10px;
+    padding: 10px 4px 10px 0;
     border-bottom: 1.5px solid rgba(24, 24, 27, 0.14);
     border-radius: 0;
     background: transparent;
@@ -373,7 +373,7 @@
 
   .pbl-list-item.is-dragging {
     z-index: 30;
-    padding: 8px 6px 8px 2px;
+    padding: 10px 8px 10px 2px;
     border: var(--pbl-border-thin);
     border-radius: 10px;
     background: var(--pbl-tint-warm);
@@ -382,13 +382,13 @@
   }
 
   .pbl-drag-handle {
-    width: 26px;
-    min-height: 38px;
+    width: 32px;
+    min-height: 54px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     font-family: var(--pbl-font-mono);
-    font-size: 13px;
+    font-size: 15px;
     font-weight: 900;
     color: #6B6B78;
     cursor: grab;
@@ -398,9 +398,44 @@
 
   .pbl-drag-handle:active { cursor: grabbing; color: var(--pbl-ink); }
 
+  .pbl-cover-thumb {
+    width: 46px;
+    height: 54px;
+    border-radius: 9px;
+    border: 2px solid var(--pbl-ink);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    overflow: hidden;
+  }
+
+  .pbl-wc-slot-btn {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 12px;
+    margin-bottom: 8px;
+    background: #FFFFFF;
+    border: var(--pbl-border-thin);
+    border-radius: 10px;
+    box-shadow: 2px 2px 0 var(--pbl-ink);
+    font: inherit;
+    color: var(--pbl-ink);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .pbl-wc-slot-btn:last-child { margin-bottom: 0; }
+  .pbl-wc-slot-btn:active { transform: translate(1.5px, 1.5px); box-shadow: 0.5px 0.5px 0 var(--pbl-ink); }
+  .pbl-wc-slot-name { font-size: 14px; font-weight: 800; }
+  .pbl-wc-slot-off { font-family: var(--pbl-font-mono); font-size: 12px; font-weight: 700; color: var(--pbl-muted); }
+
   .pbl-item-text { flex: 1; min-width: 0; }
   .pbl-item-name {
-    font-size: 13px;
+    font-size: 14px;
     font-weight: 800;
     display: flex;
     align-items: center;
@@ -861,6 +896,210 @@
     box-shadow: var(--pbl-shadow-pressed);
   }
 
+  .pbl-head-actions {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+  }
+
+  .pbl-btn-accent-sm {
+    background: var(--pbl-yellow);
+    color: var(--pbl-ink);
+  }
+
+  .pbl-btn-active-sm {
+    background: var(--pbl-ink);
+    color: #FFFFFF;
+  }
+
+  .pbl-remove-btn {
+    appearance: none;
+    width: 30px;
+    height: 30px;
+    border: 1.8px solid var(--pbl-ink);
+    border-radius: 7px;
+    background: #FFE5EA;
+    color: var(--pbl-pink);
+    font: inherit;
+    font-size: 16px;
+    font-weight: 900;
+    line-height: 1;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .pbl-remove-btn:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+  }
+
+  .pbl-item-icon-badge {
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+    border: 1.8px solid var(--pbl-ink);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .pbl-badge-sm {
+    display: inline-block;
+    font-family: var(--pbl-font-mono);
+    font-size: 9px;
+    font-weight: 800;
+    text-transform: uppercase;
+    padding: 1px 5px;
+    border-radius: 999px;
+    border: 1.5px solid var(--pbl-ink);
+    background: var(--pbl-tint-warm);
+    color: var(--pbl-ink);
+    margin-left: 6px;
+    vertical-align: middle;
+  }
+
+  /* Add Utility / Custom App Modal */
+  .pbl-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    background: rgba(24, 24, 27, 0.56);
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    padding: max(12px, env(safe-area-inset-top)) 10px 10px;
+  }
+
+  .pbl-modal-backdrop[hidden] { display: none; }
+
+  .pbl-modal {
+    width: 100%;
+    max-width: 460px;
+    max-height: 86vh;
+    background: var(--pbl-surface);
+    border: var(--pbl-border);
+    border-radius: 16px;
+    box-shadow: 4px 4px 0 var(--pbl-ink);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .pbl-modal-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 12px 14px;
+    background: var(--pbl-tint-warm);
+    border-bottom: var(--pbl-border);
+  }
+
+  .pbl-modal-title {
+    font-size: 14px;
+    font-weight: 900;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+  }
+
+  .pbl-modal-body {
+    padding: 12px 14px 16px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .pbl-pick-card {
+    width: 100%;
+    text-align: left;
+    font: inherit;
+    color: var(--pbl-ink);
+    background: #FFFFFF;
+    border: var(--pbl-border-thin);
+    border-radius: 11px;
+    padding: 10px 12px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    cursor: pointer;
+    box-shadow: 2px 2px 0 var(--pbl-ink);
+  }
+
+  .pbl-pick-card:active {
+    transform: translate(1.5px, 1.5px);
+    box-shadow: 0.5px 0.5px 0 var(--pbl-ink);
+  }
+
+  .pbl-pick-card:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+    box-shadow: none;
+  }
+
+  .pbl-pick-card.is-featured {
+    background: #FFF7D6;
+  }
+
+  .pbl-search-input {
+    width: 100%;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    padding: 9px 11px;
+    border: var(--pbl-border-thin);
+    border-radius: 10px;
+    background: #FFFFFF;
+    color: var(--pbl-ink);
+  }
+
+  .pbl-icon-grid {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 7px;
+  }
+
+  .pbl-icon-cell {
+    appearance: none;
+    aspect-ratio: 1;
+    border: 2px solid var(--pbl-ink);
+    border-radius: 10px;
+    background: #FFFFFF;
+    color: var(--pbl-ink);
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    padding: 4px;
+  }
+
+  .pbl-icon-cell.is-selected {
+    background: var(--pbl-yellow);
+    box-shadow: 2px 2px 0 var(--pbl-ink);
+  }
+
+  .pbl-icon-cell span {
+    font-size: 8.5px;
+    font-weight: 800;
+    line-height: 1;
+    text-transform: uppercase;
+  }
+
+  .pbl-section-lbl {
+    font-size: 10.5px;
+    font-weight: 900;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--pbl-muted);
+    margin-top: 4px;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { transition: none !important; }
   }
@@ -896,28 +1135,17 @@
   <main class="pbl-body">
     <!-- TAB 1: CAROUSEL -->
     <section class="pbl-panel is-active" data-panel="carousel">
-      <div class="pbl-preview">
-        <button type="button" id="watchPreviewBtn" class="pbl-watch-btn" title="Tap to preview next tool">
-          <div class="pbl-watch-rect">
-            <div id="watchLcd" class="pbl-watch-lcd">
-              <div id="watchIcon"></div>
-              <div id="watchLabel" class="pbl-watch-lbl">TIMER</div>
-            </div>
-          </div>
-        </button>
-        <div class="pbl-preview-info">
-          <div id="previewTitle" class="pbl-preview-title">Opens on Timer</div>
-          <div id="previewMeta" class="pbl-preview-meta">Auto-opens in 1.5s · 12 enabled</div>
-          <div id="previewStrip" class="pbl-strip"></div>
-        </div>
-      </div>
-
       <div class="pbl-card">
         <div class="pbl-card-head">
-          <span class="pbl-card-title">Utilities &amp; Order</span>
-          <span id="activeCountMeta" class="pbl-meta">12 of 12 on</span>
+          <div>
+            <span class="pbl-card-title">Your Carousel</span>
+            <span id="activeCountMeta" class="pbl-meta" style="margin-left:6px;">12 items</span>
+          </div>
+          <div class="pbl-head-actions">
+            <button type="button" id="addUtilBtn" class="pbl-btn pbl-btn-sm pbl-btn-accent-sm">+ Add</button>
+            <button type="button" id="editListBtn" class="pbl-btn pbl-btn-sm">Edit</button>
+          </div>
         </div>
-        <div class="pbl-hint" style="margin-bottom:4px;">Drag handles or tap arrows to reorder.</div>
         <div id="utilityList" class="pbl-list"></div>
         <div id="listNote" class="pbl-list-note"></div>
       </div>
@@ -934,7 +1162,7 @@
           <button type="button" data-back="1">Carousel</button>
           <button type="button" data-back="2">Step Back</button>
         </div>
-        <div id="backModeHint" class="pbl-hint" style="margin-top:8px;">Returns straight to your watchface from any tool.</div>
+        <div id="backModeHint" class="pbl-hint" style="margin-top:8px;">Returns straight to your watchface.</div>
       </div>
 
       <div class="pbl-card">
@@ -942,7 +1170,6 @@
           <span class="pbl-card-title">Auto-Open Delay</span>
           <span id="lingerReadout" class="pbl-pill" style="background:var(--pbl-tint-warm);text-transform:none;">1.5s</span>
         </div>
-        <div class="pbl-hint">Seconds before the highlighted tool opens automatically. Press Select to open sooner.</div>
         <input id="lingerSlider" class="pbl-slider" type="range" min="5" max="50" step="1" value="15">
         <div id="lingerChips" class="pbl-chips">
           <button type="button" class="pbl-chip" data-linger="8">0.8s</button>
@@ -959,18 +1186,14 @@
         </div>
         <div class="pbl-swatches" id="quickSwatches"></div>
         <div id="gcolorGrid" class="pbl-gcolor-grid" hidden></div>
-        <div class="pbl-hint" style="margin-top:8px;">Icons and titles switch between white and black automatically for contrast.</div>
       </div>
 
       <div class="pbl-card">
         <div class="pbl-card-head">
-          <span class="pbl-card-title">Touch Controls</span>
+          <span class="pbl-card-title">Touch</span>
         </div>
         <div class="pbl-row" style="border-top:none;padding-top:0;">
-          <div>
-            <div class="pbl-label">Enable touch gestures</div>
-            <div class="pbl-hint">Swipe &amp; tap carousel, Tally +/−, and Lantern toggle.</div>
-          </div>
+          <div class="pbl-label">Touch gestures</div>
           <input id="touchToggle" class="pbl-toggle" type="checkbox" checked>
         </div>
       </div>
@@ -987,7 +1210,7 @@
 
       <div id="pomoCard" class="pbl-card">
         <div class="pbl-card-head">
-          <span class="pbl-card-title">Pomodoro Intervals</span>
+          <span class="pbl-card-title">Pomodoro</span>
           <span id="pomoRoundsMeta" class="pbl-meta">4 rounds</span>
         </div>
         <div id="pomoBody"></div>
@@ -995,7 +1218,7 @@
 
       <div id="intervalCard" class="pbl-card">
         <div class="pbl-card-head">
-          <span class="pbl-card-title">Interval (HIIT)</span>
+          <span class="pbl-card-title">Interval</span>
           <span id="intervalRoundsMeta" class="pbl-meta">6 rounds</span>
         </div>
         <div id="intervalBody"></div>
@@ -1004,28 +1227,24 @@
       <div id="tipCard" class="pbl-card">
         <div class="pbl-card-head">
           <span class="pbl-card-title">Tip &amp; Split</span>
-          <span id="tipDefaultMeta" class="pbl-meta">15% default</span>
+          <span id="tipDefaultMeta" class="pbl-meta">15%</span>
         </div>
         <div id="tipBody"></div>
       </div>
 
       <div id="wcCard" class="pbl-card">
         <div class="pbl-card-head">
-          <span class="pbl-card-title">World Clock Cities</span>
-          <span class="pbl-meta">Offline UTC</span>
+          <span class="pbl-card-title">World Clock</span>
         </div>
         <div id="wcBody"></div>
       </div>
 
       <div id="metroCard" class="pbl-card">
         <div class="pbl-card-head">
-          <span class="pbl-card-title">Metronome Defaults</span>
+          <span class="pbl-card-title">Metronome</span>
         </div>
         <div class="pbl-row" style="border-top:none;padding-top:0;">
-          <div>
-            <div class="pbl-label">Starting Tempo</div>
-            <div class="pbl-hint">30–240 BPM</div>
-          </div>
+          <div class="pbl-label">Tempo (BPM)</div>
           <div class="pbl-step-ctrl" style="width:116px;">
             <button type="button" id="metroBpmMinus" class="pbl-step-btn">−</button>
             <span id="metroBpmVal" class="pbl-step-val">120</span>
@@ -1041,7 +1260,7 @@
         <div class="pbl-row">
           <div>
             <div class="pbl-label">Beat Output</div>
-            <div class="pbl-hint">Hold Select on watch to switch.</div>
+            <div class="pbl-hint">Hold Select on watch</div>
           </div>
           <div id="metroModeSeg" class="pbl-seg" style="width:168px;">
             <button type="button" data-mode="0">Both</button>
@@ -1053,7 +1272,7 @@
 
       <div id="alertsCard" class="pbl-card">
         <div class="pbl-card-head">
-          <span class="pbl-card-title">Ending Alerts</span>
+          <span class="pbl-card-title">Alerts</span>
         </div>
         <div id="vibeSeg" class="pbl-seg" role="radiogroup" aria-label="Ending Vibration">
           <button type="button" data-vibe="0">Pulse</button>
@@ -1063,10 +1282,7 @@
           <button type="button" data-vibe="4">None</button>
         </div>
         <div class="pbl-row" style="margin-top:8px;">
-          <div>
-            <div class="pbl-label">Speaker Chime</div>
-            <div class="pbl-hint">Plays on timer completion and D20 1 or 20.</div>
-          </div>
+          <div class="pbl-label">Speaker Chime</div>
           <input id="chimeToggle" class="pbl-toggle" type="checkbox" checked>
         </div>
         <div id="chimeDrawer" class="pbl-subdrawer">
@@ -1083,13 +1299,13 @@
     <section class="pbl-panel" data-panel="plugins">
       <div class="pbl-card">
         <div class="pbl-card-head">
-          <span class="pbl-card-title">Connected Data</span>
+          <span class="pbl-card-title">Phone Link</span>
           <button type="button" id="refreshBtn" class="pbl-btn pbl-btn-sm" style="background:var(--pbl-yellow);">Refresh</button>
         </div>
         <div class="pbl-row" style="border-top:none;padding-top:0;">
           <div>
             <div class="pbl-label">Find Phone</div>
-            <div id="phoneStatusSub" class="pbl-hint">Checking phone connection…</div>
+            <div id="phoneStatusSub" class="pbl-hint">Checking…</div>
           </div>
           <span id="phoneStatusBadge" class="pbl-status" hidden></span>
         </div>
@@ -1097,10 +1313,9 @@
 
       <div class="pbl-card pbl-card-warm">
         <div class="pbl-card-head" style="margin-bottom:6px;">
-          <span class="pbl-card-title">Backup &amp; Restore</span>
-          <button type="button" id="toggleJsonBtn" class="pbl-btn pbl-btn-sm">Edit JSON</button>
+          <span class="pbl-card-title">Backup</span>
+          <button type="button" id="toggleJsonBtn" class="pbl-btn pbl-btn-sm">JSON</button>
         </div>
-        <div class="pbl-hint">Copy your settings or paste a saved backup.</div>
         <div id="jsonDrawer" hidden style="margin-top:8px;">
           <textarea id="jsonArea" class="pbl-textarea" spellcheck="false"></textarea>
           <div style="display:flex; gap:8px; margin-top:8px;">
@@ -1120,9 +1335,57 @@
   </footer>
 </div>
 
+<!-- Add Utility / Custom App Modal -->
+<div id="addModalBackdrop" class="pbl-modal-backdrop" hidden>
+  <div class="pbl-modal" role="dialog" aria-modal="true" aria-labelledby="addModalTitle">
+    <div class="pbl-modal-head">
+      <button type="button" id="addModalBack" class="pbl-btn pbl-btn-sm" hidden>← Back</button>
+      <span id="addModalTitle" class="pbl-modal-title">Add to Carousel</span>
+      <button type="button" id="addModalClose" class="pbl-btn pbl-btn-sm">Close</button>
+    </div>
+    <div id="addModalBody" class="pbl-modal-body"></div>
+  </div>
+</div>
+
 <script>
 (function() {
   'use strict';
+
+  var CUSTOM_APP_MAX = 8;
+  var CUSTOM_ICONS = [
+    { name: 'Apps', path: '<rect x="5" y="5" width="13" height="13" rx="2" fill="C"/><rect x="22" y="5" width="13" height="13" rx="2" fill="C"/><rect x="5" y="22" width="13" height="13" rx="2" fill="C"/><rect x="22" y="22" width="13" height="13" rx="2" fill="C"/>' },
+    { name: 'Star', path: '<polygon points="20,3 25,14 37,14 27,22 31,34 20,27 9,34 13,22 3,14 15,14" fill="none" stroke="C" stroke-width="3" stroke-linejoin="round"/>' },
+    { name: 'Bolt', path: '<polygon points="23,3 10,21 20,21 17,37 30,19 20,19" fill="none" stroke="C" stroke-width="3" stroke-linejoin="round"/>' },
+    { name: 'Heart', path: '<path d="M20 34 L7 21 A7.5 7.5 0 0 1 20 12 A7.5 7.5 0 0 1 33 21 Z" fill="C"/>' },
+    { name: 'Music', path: '<path d="M16 29 V9 L31 6 V25" fill="none" stroke="C" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="30" r="5" fill="C"/><circle cx="27" cy="26" r="5" fill="C"/>' },
+    { name: 'Cloud', path: '<path d="M11 30 H29 A7 7 0 0 0 30 16 A9 9 0 0 0 13 13 A6.5 6.5 0 0 0 11 30 Z" fill="C"/>' },
+    { name: 'Sun', path: '<circle cx="20" cy="20" r="7" fill="C"/><path d="M20 4 V9 M20 31 V36 M4 20 H9 M31 20 H36 M9 9 L12 12 M28 28 L31 31 M31 9 L28 12 M12 28 L9 31" stroke="C" stroke-width="3" stroke-linecap="round"/>' },
+    { name: 'Moon', path: '<path d="M26 7 A13 13 0 1 0 33 29 A10 10 0 1 1 26 7 Z" fill="C"/>' },
+    { name: 'Bell', path: '<path d="M10 27 H30 M13 27 L15 15 A5 5 0 0 1 25 15 L27 27" fill="none" stroke="C" stroke-width="3" stroke-linecap="round"/><circle cx="20" cy="32" r="3" fill="C"/>' },
+    { name: 'Cal', path: '<rect x="6" y="9" width="28" height="25" rx="3" fill="none" stroke="C" stroke-width="3"/><rect x="6" y="9" width="28" height="8" fill="C"/><path d="M13 5 V12 M27 5 V12" stroke="C" stroke-width="3.2" stroke-linecap="round"/>' },
+    { name: 'Chat', path: '<path d="M6 8 H34 V26 H18 L10 34 V26 H6 Z" fill="none" stroke="C" stroke-width="3" stroke-linejoin="round"/><path d="M12 15 H28 M12 20 H22" stroke="C" stroke-width="2.6" stroke-linecap="round"/>' },
+    { name: 'Check', path: '<circle cx="20" cy="20" r="14" fill="none" stroke="C" stroke-width="3.2"/><path d="M13 20 L18 25 L28 14" fill="none" stroke="C" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>' },
+    { name: 'Home', path: '<path d="M5 19 L20 6 L35 19 M10 16 V33 H30 V16" fill="none" stroke="C" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><rect x="17" y="22" width="6" height="11" fill="C"/>' },
+    { name: 'Gear', path: '<circle cx="20" cy="20" r="8" fill="none" stroke="C" stroke-width="3.5"/><path d="M20 5 V10 M20 30 V35 M5 20 H10 M30 20 H35 M9 9 L13 13 M27 27 L31 31 M31 9 L27 13 M13 27 L9 31" stroke="C" stroke-width="3" stroke-linecap="round"/>' },
+    { name: 'Pin', path: '<path d="M20 36 L10 21 A10 10 0 1 1 30 21 Z" fill="C"/><circle cx="20" cy="15" r="4" fill="BG"/>' },
+    { name: 'Game', path: '<rect x="5" y="12" width="30" height="16" rx="5" fill="C"/><path d="M10 20 H16 M13 17 V23" stroke="BG" stroke-width="2.6" stroke-linecap="round"/><circle cx="25" cy="18" r="2" fill="BG"/><circle cx="29" cy="22" r="2" fill="BG"/>' },
+    { name: 'Cafe', path: '<path d="M9 13 H26 L24 29 H11 Z M26 16 H32 V24 H25 M8 33 H28" fill="none" stroke="C" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round"/><path d="M14 6 V10 M20 6 V10" stroke="C" stroke-width="2.6" stroke-linecap="round"/>' },
+    { name: 'Run', path: '<circle cx="24" cy="8" r="3.5" fill="C"/><path d="M22 14 L17 22 L27 27 L24 35 M17 22 L10 32 M21 15 L30 18 M21 15 L12 19" fill="none" stroke="C" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>' },
+    { name: 'Bike', path: '<circle cx="11" cy="27" r="6" fill="none" stroke="C" stroke-width="2.8"/><circle cx="29" cy="27" r="6" fill="none" stroke="C" stroke-width="2.8"/><path d="M11 27 L19 15 H27 L29 27 M11 27 H21 L27 15 M24 11 H30" fill="none" stroke="C" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>' },
+    { name: 'Car', path: '<path d="M7 21 L11 12 H29 L33 21" fill="none" stroke="C" stroke-width="3" stroke-linejoin="round"/><rect x="5" y="20" width="30" height="9" rx="2" fill="C"/><circle cx="12" cy="30" r="3.5" fill="C"/><circle cx="28" cy="30" r="3.5" fill="C"/>' },
+    { name: 'Mic', path: '<rect x="15" y="5" width="10" height="17" rx="5" fill="C"/><path d="M11 18 A9 9 0 0 0 29 18 M20 27 V34 M14 34 H26" fill="none" stroke="C" stroke-width="3" stroke-linecap="round"/>' },
+    { name: 'Book', path: '<path d="M20 11 V32 M6 9 L20 11 L34 9 V30 L20 32 L6 30 Z" fill="none" stroke="C" stroke-width="2.8" stroke-linejoin="round"/>' },
+    { name: 'Pay', path: '<rect x="6" y="10" width="28" height="21" rx="3" fill="none" stroke="C" stroke-width="3"/><rect x="23" y="17" width="11" height="7" rx="1.5" fill="C"/>' },
+    { name: 'Cam', path: '<rect x="5" y="13" width="30" height="20" rx="3" fill="C"/><rect x="13" y="8" width="14" height="6" rx="1.5" fill="C"/><circle cx="20" cy="23" r="6" fill="BG"/><circle cx="20" cy="23" r="3" fill="C"/>' },
+    { name: 'Launch', path: '<polygon points="20,4 28,17 12,17" fill="C"/><rect x="13" y="16" width="14" height="13" fill="C"/><path d="M13 23 L7 31 M27 23 L33 31 M17 30 L20 35 L23 30" fill="none" stroke="C" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>' }
+  ];
+
+  function customIconSvg(iconId, ink, bg, size) {
+    var sz = size || 38;
+    var ic = CUSTOM_ICONS[iconId % CUSTOM_ICONS.length] || CUSTOM_ICONS[0];
+    var inner = ic.path.replace(/C/g, ink).replace(/BG/g, bg || '#FFFFFF');
+    return '<svg width="' + sz + '" height="' + sz + '" viewBox="0 0 40 40" aria-hidden="true">' + inner + '</svg>';
+  }
 
   var TILES = [
     { id: 0, name: 'Timer', short: 'Timer', sub: 'Quick dial & custom', color: '#FF5555' },
@@ -1185,10 +1448,109 @@
     }
   })();
 
+  var WC_CITY_CATALOG = [
+    { city: 'Sydney', region: 'Australia', tz: 'Australia/Sydney', fallback: 660 },
+    { city: 'Melbourne', region: 'Australia', tz: 'Australia/Melbourne', fallback: 660 },
+    { city: 'Brisbane', region: 'Australia', tz: 'Australia/Brisbane', fallback: 600 },
+    { city: 'Adelaide', region: 'Australia', tz: 'Australia/Adelaide', fallback: 630 },
+    { city: 'Perth', region: 'Australia', tz: 'Australia/Perth', fallback: 480 },
+    { city: 'Darwin', region: 'Australia', tz: 'Australia/Darwin', fallback: 570 },
+    { city: 'Hobart', region: 'Australia', tz: 'Australia/Hobart', fallback: 660 },
+    { city: 'Auckland', region: 'New Zealand', tz: 'Pacific/Auckland', fallback: 780 },
+    { city: 'Tokyo', region: 'Japan', tz: 'Asia/Tokyo', fallback: 540 },
+    { city: 'Seoul', region: 'South Korea', tz: 'Asia/Seoul', fallback: 540 },
+    { city: 'Singapore', region: 'Singapore', tz: 'Asia/Singapore', fallback: 480 },
+    { city: 'Hong Kong', region: 'China', tz: 'Asia/Hong_Kong', fallback: 480 },
+    { city: 'Shanghai', region: 'China', tz: 'Asia/Shanghai', fallback: 480 },
+    { city: 'Taipei', region: 'Taiwan', tz: 'Asia/Taipei', fallback: 480 },
+    { city: 'Manila', region: 'Philippines', tz: 'Asia/Manila', fallback: 480 },
+    { city: 'Bangkok', region: 'Thailand', tz: 'Asia/Bangkok', fallback: 420 },
+    { city: 'Jakarta', region: 'Indonesia', tz: 'Asia/Jakarta', fallback: 420 },
+    { city: 'Bali', region: 'Indonesia', tz: 'Asia/Makassar', fallback: 480 },
+    { city: 'Ho Chi Minh', region: 'Vietnam', tz: 'Asia/Ho_Chi_Minh', fallback: 420 },
+    { city: 'Mumbai', region: 'India', tz: 'Asia/Kolkata', fallback: 330 },
+    { city: 'Delhi', region: 'India', tz: 'Asia/Kolkata', fallback: 330 },
+    { city: 'Bengaluru', region: 'India', tz: 'Asia/Kolkata', fallback: 330 },
+    { city: 'Kathmandu', region: 'Nepal', tz: 'Asia/Kathmandu', fallback: 345 },
+    { city: 'Dubai', region: 'UAE', tz: 'Asia/Dubai', fallback: 240 },
+    { city: 'Riyadh', region: 'Saudi Arabia', tz: 'Asia/Riyadh', fallback: 180 },
+    { city: 'Istanbul', region: 'Turkey', tz: 'Europe/Istanbul', fallback: 180 },
+    { city: 'Athens', region: 'Greece', tz: 'Europe/Athens', fallback: 120 },
+    { city: 'Cairo', region: 'Egypt', tz: 'Africa/Cairo', fallback: 120 },
+    { city: 'Johannesburg', region: 'South Africa', tz: 'Africa/Johannesburg', fallback: 120 },
+    { city: 'Jerusalem', region: 'Israel', tz: 'Asia/Jerusalem', fallback: 120 },
+    { city: 'Berlin', region: 'Germany', tz: 'Europe/Berlin', fallback: 60 },
+    { city: 'Paris', region: 'France', tz: 'Europe/Paris', fallback: 60 },
+    { city: 'Amsterdam', region: 'Netherlands', tz: 'Europe/Amsterdam', fallback: 60 },
+    { city: 'Madrid', region: 'Spain', tz: 'Europe/Madrid', fallback: 60 },
+    { city: 'Rome', region: 'Italy', tz: 'Europe/Rome', fallback: 60 },
+    { city: 'Zurich', region: 'Switzerland', tz: 'Europe/Zurich', fallback: 60 },
+    { city: 'Stockholm', region: 'Sweden', tz: 'Europe/Stockholm', fallback: 60 },
+    { city: 'Warsaw', region: 'Poland', tz: 'Europe/Warsaw', fallback: 60 },
+    { city: 'London', region: 'UK', tz: 'Europe/London', fallback: 0 },
+    { city: 'Dublin', region: 'Ireland', tz: 'Europe/Dublin', fallback: 0 },
+    { city: 'Lisbon', region: 'Portugal', tz: 'Europe/Lisbon', fallback: 0 },
+    { city: 'Reykjavik', region: 'Iceland', tz: 'Atlantic/Reykjavik', fallback: 0 },
+    { city: 'UTC', region: 'Coordinated Universal', tz: 'UTC', fallback: 0 },
+    { city: 'Sao Paulo', region: 'Brazil', tz: 'America/Sao_Paulo', fallback: -180 },
+    { city: 'Buenos Aires', region: 'Argentina', tz: 'America/Argentina/Buenos_Aires', fallback: -180 },
+    { city: 'Santiago', region: 'Chile', tz: 'America/Santiago', fallback: -180 },
+    { city: 'St Johns', region: 'Canada', tz: 'America/St_Johns', fallback: -210 },
+    { city: 'Halifax', region: 'Canada', tz: 'America/Halifax', fallback: -240 },
+    { city: 'New York', region: 'USA', tz: 'America/New_York', fallback: -300 },
+    { city: 'Toronto', region: 'Canada', tz: 'America/Toronto', fallback: -300 },
+    { city: 'Miami', region: 'USA', tz: 'America/New_York', fallback: -300 },
+    { city: 'Boston', region: 'USA', tz: 'America/New_York', fallback: -300 },
+    { city: 'Chicago', region: 'USA', tz: 'America/Chicago', fallback: -360 },
+    { city: 'Mexico City', region: 'Mexico', tz: 'America/Mexico_City', fallback: -360 },
+    { city: 'Denver', region: 'USA', tz: 'America/Denver', fallback: -420 },
+    { city: 'Phoenix', region: 'USA', tz: 'America/Phoenix', fallback: -420 },
+    { city: 'Los Angeles', region: 'USA', tz: 'America/Los_Angeles', fallback: -480 },
+    { city: 'San Francisco', region: 'USA', tz: 'America/Los_Angeles', fallback: -480 },
+    { city: 'Seattle', region: 'USA', tz: 'America/Los_Angeles', fallback: -480 },
+    { city: 'Vancouver', region: 'Canada', tz: 'America/Vancouver', fallback: -480 },
+    { city: 'Anchorage', region: 'USA', tz: 'America/Anchorage', fallback: -540 },
+    { city: 'Honolulu', region: 'USA', tz: 'Pacific/Honolulu', fallback: -600 }
+  ];
+
+  function resolveCityOffsetMin(entry) {
+    if (entry && entry.tz && typeof Intl !== 'undefined' && Intl.DateTimeFormat) {
+      try {
+        var now = new Date();
+        var fmt = new Intl.DateTimeFormat('en-US', {
+          timeZone: entry.tz,
+          year: 'numeric', month: '2-digit', day: '2-digit',
+          hour: '2-digit', minute: '2-digit', second: '2-digit',
+          hour12: false
+        });
+        var parts = fmt.formatToParts(now);
+        var map = {};
+        for (var i = 0; i < parts.length; i++) map[parts[i].type] = parseInt(parts[i].value, 10);
+        var h = map.hour === 24 ? 0 : map.hour;
+        var asUtc = Date.UTC(map.year, map.month - 1, map.day, h, map.minute, map.second);
+        var diff = Math.round((asUtc - now.getTime()) / 60000);
+        if (isFinite(diff) && diff >= -720 && diff <= 840) return Math.round(diff / 15) * 15;
+      } catch (_) {}
+    }
+    return entry ? entry.fallback : 0;
+  }
+
+  function formatUtcOffset(min) {
+    var m = parseInt(min, 10) || 0;
+    if (m === 0) return 'UTC';
+    var sign = m > 0 ? '+' : '-';
+    var a = Math.abs(m);
+    var hh = Math.floor(a / 60);
+    var mm = a % 60;
+    return mm ? ('UTC' + sign + hh + ':' + (mm < 10 ? '0' + mm : mm)) : ('UTC' + sign + hh);
+  }
+
   function defaultState() {
     return {
       order: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
       enabled: [true, true, true, true, true, true, true, true, true, true, true, true],
+      carouselOrder: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
+      customApps: [],
       lingerTenths: 15,
       quickMinutes: [5, 10, 15],
       vibration: 0,
@@ -1221,6 +1583,30 @@
     return Math.max(min, Math.min(max, n));
   }
 
+  function sanitizeCustomLabelClient(val) {
+    var s = String(val || '').toUpperCase().replace(/[^A-Z0-9 \-.+]/g, '').replace(/\s+/g, ' ').trim();
+    return s ? s.slice(0, 14) : 'APP';
+  }
+
+  function isValidUuidClient(val) {
+    return typeof val === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val.trim());
+  }
+
+  function syncLegacyFromCarousel(s) {
+    var seen = {};
+    s.carouselOrder.forEach(function(id) { seen[id] = true; });
+    s.enabled = TILES.map(function(t) { return !!seen[t.id]; });
+    var nextOrder = [];
+    var used = {};
+    s.carouselOrder.forEach(function(id) {
+      if (id < TILES.length && !used[id]) { used[id] = true; nextOrder.push(id); }
+    });
+    for (var i = 0; i < TILES.length; i++) {
+      if (!used[i]) { used[i] = true; nextOrder.push(i); }
+    }
+    s.order = nextOrder;
+  }
+
   function sanitizeClientState(raw) {
     var def = defaultState();
     var src = raw && typeof raw === 'object' ? raw : {};
@@ -1246,15 +1632,61 @@
       if (on) anyOn = true;
     }
     if (!anyOn) enabled[0] = true;
+
+    var customApps = [];
+    var seenUuid = {};
+    if (Array.isArray(src.customApps)) {
+      for (var ci = 0; ci < src.customApps.length && customApps.length < CUSTOM_APP_MAX; ci++) {
+        var ca = src.customApps[ci];
+        if (!ca || !isValidUuidClient(ca.uuid)) continue;
+        var nu = ca.uuid.trim().toLowerCase();
+        if (seenUuid[nu]) continue;
+        seenUuid[nu] = true;
+        var nm = String(ca.name || ca.label || 'App').trim().slice(0, 32) || 'App';
+        customApps.push({
+          uuid: nu,
+          name: nm,
+          label: sanitizeCustomLabelClient(ca.label || nm),
+          iconId: clampInt(ca.iconId, 0, CUSTOM_ICONS.length - 1, 0),
+          type: ca.type === 'watchface' || ca.type === 'shortcut' ? ca.type : 'watchapp'
+        });
+      }
+    }
+
+    var maxValid = TILES.length + customApps.length;
+    var carouselOrder = [];
+    var seenActive = {};
+    if (Array.isArray(src.carouselOrder) && src.carouselOrder.length) {
+      src.carouselOrder.forEach(function(v) {
+        var cid = parseInt(v, 10);
+        if (isFinite(cid) && cid >= 0 && cid < maxValid && !seenActive[cid]) {
+          seenActive[cid] = true;
+          carouselOrder.push(cid);
+        }
+      });
+    }
+    if (!carouselOrder.length) {
+      order.forEach(function(bid) {
+        if (enabled[bid] && !seenActive[bid]) { seenActive[bid] = true; carouselOrder.push(bid); }
+      });
+      for (var cj = 0; cj < customApps.length; cj++) {
+        var ctid = TILES.length + cj;
+        if (!seenActive[ctid]) { seenActive[ctid] = true; carouselOrder.push(ctid); }
+      }
+    }
+    if (!carouselOrder.length) carouselOrder.push(0);
+
     var q = Array.isArray(src.quickMinutes) ? src.quickMinutes : def.quickMinutes;
     var c = clampInt(src.splashColor, 0, 0xFFFFFF, 0);
     var qc = 0;
     for (var sh = 0; sh <= 16; sh += 8) {
       qc |= (Math.floor((((c >> sh) & 255) + 42) / 85) * 85) << sh;
     }
-    return {
+    var out = {
       order: order,
       enabled: enabled,
+      carouselOrder: carouselOrder,
+      customApps: customApps,
       lingerTenths: clampInt(src.lingerTenths, 5, 50, def.lingerTenths),
       quickMinutes: [
         clampInt(q[0], 1, 60, def.quickMinutes[0]),
@@ -1289,25 +1721,39 @@
         };
       })
     };
+    syncLegacyFromCarousel(out);
+    return out;
   }
 
   var state = defaultState();
   var liveStatus = null;
+  var installedAppsState = { status: 'idle', apps: [] };
+  var systemShortcuts = [
+    { uuid: '2220d805-cf9a-4e12-92b9-5ca778aff6bb', name: 'Quiet Time', type: 'shortcut' },
+    { uuid: '79c76b48-6111-4e80-8deb-3119eebef33e', name: 'Timeline Future', type: 'shortcut' },
+    { uuid: 'daae3686-bff6-4ba5-921b-262f847bb6e8', name: 'Timeline Past', type: 'shortcut' },
+    { uuid: 'd0f12e6c-97eb-2287-a2f5-115dfaa1d168', name: 'Backlight', type: 'shortcut' },
+    { uuid: '88c28c12-7f81-42db-aaa6-14ccef6f27e5', name: 'Airplane Mode', type: 'shortcut' },
+    { uuid: 'd9c0d758-54bd-45b1-99ac-2a3a889350c9', name: 'Clear Notifications', type: 'shortcut' }
+  ];
+  var editMode = false;
+  var modalState = { open: false, step: 'choose', app: null, editCustomIdx: -1, iconId: 0, label: '', filter: '' };
   var previewCursor = 0;
   var dirty = false;
   var pkjsTarget = null;
   var resetTimer = null;
 
   var statusPill = document.getElementById('statusPill');
-  var watchLcd = document.getElementById('watchLcd');
-  var watchIcon = document.getElementById('watchIcon');
-  var watchLabel = document.getElementById('watchLabel');
-  var previewTitle = document.getElementById('previewTitle');
-  var previewMeta = document.getElementById('previewMeta');
-  var previewStrip = document.getElementById('previewStrip');
   var utilityList = document.getElementById('utilityList');
   var activeCountMeta = document.getElementById('activeCountMeta');
   var listNote = document.getElementById('listNote');
+  var addUtilBtn = document.getElementById('addUtilBtn');
+  var editListBtn = document.getElementById('editListBtn');
+  var addModalBackdrop = document.getElementById('addModalBackdrop');
+  var addModalTitle = document.getElementById('addModalTitle');
+  var addModalBack = document.getElementById('addModalBack');
+  var addModalClose = document.getElementById('addModalClose');
+  var addModalBody = document.getElementById('addModalBody');
 
   var backModeHint = document.getElementById('backModeHint');
   var lingerSlider = document.getElementById('lingerSlider');
@@ -1455,39 +1901,43 @@
       '<line x1="0" y1="3" x2="13" y2="9" stroke="' + ink + '" stroke-width="5"/></svg>';
   }
 
+  function tileInfo(tileId) {
+    if (tileId >= TILES.length) {
+      var cidx = tileId - TILES.length;
+      var ca = state.customApps[cidx];
+      if (ca) {
+        return {
+          id: tileId,
+          name: ca.name,
+          short: ca.label,
+          sub: ca.type === 'shortcut' ? 'System shortcut' : (ca.type === 'watchface' ? 'Watchface' : 'Custom app'),
+          color: '#7B61FF',
+          isCustom: true,
+          customIdx: cidx,
+          iconId: ca.iconId || 0
+        };
+      }
+    }
+    return TILES[tileId] || TILES[0];
+  }
+
+  function tilePreviewSvg(tileId, ink) {
+    if (tileId >= TILES.length) {
+      var info = tileInfo(tileId);
+      return customIconSvg(info.iconId || 0, ink, intToHex(state.splashColor), 42);
+    }
+    return watchIconSvg(tileId, ink);
+  }
+
   function enabledOrder() {
-    return state.order.filter(function(id) { return !!state.enabled[id]; });
+    return state.carouselOrder.slice();
   }
 
   function renderPreview() {
-    var active = enabledOrder();
-    if (!active.length) active = [0];
-    if (previewCursor >= active.length) previewCursor = 0;
-    var shownId = active[previewCursor];
-    var tile = TILES[shownId];
-    var firstTile = TILES[active[0]];
-    var ink = usesWhiteInk(state.splashColor) ? '#FFFFFF' : '#000000';
-
-    watchLcd.style.backgroundColor = intToHex(state.splashColor);
-    watchIcon.innerHTML = watchIconSvg(shownId, ink);
-    watchLabel.style.color = ink;
-    watchLabel.textContent = tile.short.toUpperCase();
-
-    previewTitle.textContent = previewCursor === 0
-      ? 'Opens on ' + firstTile.name
-      : firstTile.name + ' first · previewing ' + tile.name;
-    previewMeta.textContent = 'Auto-opens in ' + (state.lingerTenths / 10).toFixed(1) + 's · ' + active.length + ' enabled';
-
-    previewStrip.innerHTML = '';
-    var showLimit = Math.min(active.length, 4);
-    var names = [];
-    for (var i = 0; i < showLimit; i++) names.push(TILES[active[i]].short);
-    var orderLine = names.join(' → ');
-    if (active.length > showLimit) orderLine += ' +' + (active.length - showLimit) + ' more';
-    previewStrip.textContent = orderLine;
+    renderList();
   }
 
-  // Drag-and-drop state
+  // Drag-and-drop state (always available)
   var drag = null;
   function startDrag(rowEl, startIdx, clientY) {
     var rows = utilityList.querySelectorAll('.pbl-list-item');
@@ -1505,7 +1955,7 @@
 
   function moveDrag(clientY) {
     if (!drag) return;
-    var maxIdx = state.order.length - 1;
+    var maxIdx = state.carouselOrder.length - 1;
     var dy = clientY - drag.startY;
     var minDy = -drag.startIdx * drag.stride - 10;
     var maxDy = (maxIdx - drag.startIdx) * drag.stride + 10;
@@ -1538,12 +1988,11 @@
       d.rows[i].style.transition = '';
     }
     if (commit && d.targetIdx !== d.startIdx) {
-      var moved = state.order.splice(d.startIdx, 1)[0];
-      state.order.splice(d.targetIdx, 0, moved);
-      previewCursor = 0;
+      var moved = state.carouselOrder.splice(d.startIdx, 1)[0];
+      state.carouselOrder.splice(d.targetIdx, 0, moved);
+      syncLegacyFromCarousel(state);
       setDirty(true);
       renderList();
-      renderPreview();
     }
   }
 
@@ -1557,20 +2006,36 @@
   document.addEventListener('mousemove', function(e) { if (drag) moveDrag(e.clientY); });
   document.addEventListener('mouseup', function() { endDrag(true); });
 
+  function removeCarouselAt(idx) {
+    if (state.carouselOrder.length <= 1) return;
+    var removedId = state.carouselOrder.splice(idx, 1)[0];
+    if (removedId >= TILES.length) {
+      var removedSlot = removedId - TILES.length;
+      state.customApps.splice(removedSlot, 1);
+      state.carouselOrder = state.carouselOrder.map(function(id) {
+        return id > removedId ? id - 1 : id;
+      });
+    }
+    syncLegacyFromCarousel(state);
+    setDirty(true);
+    renderList();
+    renderTimersTab();
+  }
+
   function renderList() {
     utilityList.innerHTML = '';
-    var enabledCount = state.enabled.filter(Boolean).length;
-    activeCountMeta.textContent = enabledCount + ' of ' + TILES.length + ' on';
-    listNote.textContent = enabledCount <= 1 ? 'At least one utility must stay enabled.' : '';
+    var items = state.carouselOrder;
+    var bgHex = intToHex(state.splashColor);
+    var inkHex = usesWhiteInk(state.splashColor) ? '#FFFFFF' : '#000000';
+    activeCountMeta.textContent = items.length + (items.length === 1 ? ' item' : ' items');
+    editListBtn.textContent = editMode ? 'Done' : 'Edit';
+    editListBtn.classList.toggle('pbl-btn-active-sm', editMode);
+    listNote.textContent = (editMode && items.length <= 1) ? 'At least one item is required.' : '';
 
-    var rank = 0;
-    state.order.forEach(function(tileId, idx) {
-      var tile = TILES[tileId];
-      var isOn = !!state.enabled[tileId];
-      var locked = isOn && enabledCount <= 1;
-
+    items.forEach(function(tileId, idx) {
+      var tile = tileInfo(tileId);
       var row = document.createElement('div');
-      row.className = 'pbl-list-item' + (isOn ? '' : ' is-off');
+      row.className = 'pbl-list-item';
 
       var handle = document.createElement('div');
       handle.className = 'pbl-drag-handle';
@@ -1585,83 +2050,521 @@
         e.preventDefault();
         startDrag(row, idx, e.clientY);
       });
+      row.appendChild(handle);
 
-      var dot = document.createElement('span');
-      dot.className = 'pbl-dot';
-      dot.style.background = tile.color;
+      // Cover preview thumbnail (matches the watch splash screen color & icon)
+      var thumb = document.createElement('span');
+      thumb.className = 'pbl-cover-thumb';
+      thumb.style.backgroundColor = bgHex;
+      thumb.innerHTML = tile.isCustom
+        ? customIconSvg(tile.iconId || 0, inkHex, bgHex, 30)
+        : watchIconSvg(tileId, inkHex).replace(/width="\d+" height="\d+"/, 'width="32" height="32"');
+      row.appendChild(thumb);
 
       var txt = document.createElement('div');
       txt.className = 'pbl-item-text';
       var nm = document.createElement('div');
       nm.className = 'pbl-item-name';
       nm.textContent = tile.name;
+      if (tile.isCustom) {
+        var tag = document.createElement('span');
+        tag.className = 'pbl-badge-sm';
+        tag.textContent = tile.sub === 'System shortcut' ? 'Shortcut' : 'App';
+        nm.appendChild(tag);
+      }
       var sub = document.createElement('div');
       sub.className = 'pbl-item-sub';
-      sub.textContent = tile.sub;
+      sub.textContent = tile.isCustom ? tile.short : tile.sub;
       txt.appendChild(nm);
       txt.appendChild(sub);
-
-      var nudge = document.createElement('div');
-      nudge.className = 'pbl-nudge-pair';
-      var upBtn = document.createElement('button');
-      upBtn.type = 'button';
-      upBtn.className = 'pbl-nudge-btn';
-      upBtn.textContent = '▲';
-      upBtn.setAttribute('aria-label', 'Move ' + tile.name + ' up');
-      upBtn.disabled = idx === 0;
-      upBtn.addEventListener('click', function() {
-        if (idx === 0) return;
-        var tmp = state.order[idx - 1];
-        state.order[idx - 1] = state.order[idx];
-        state.order[idx] = tmp;
-        previewCursor = 0;
-        setDirty(true);
-        renderList();
-        renderPreview();
-      });
-      var dnBtn = document.createElement('button');
-      dnBtn.type = 'button';
-      dnBtn.className = 'pbl-nudge-btn';
-      dnBtn.textContent = '▼';
-      dnBtn.setAttribute('aria-label', 'Move ' + tile.name + ' down');
-      dnBtn.disabled = idx === state.order.length - 1;
-      dnBtn.addEventListener('click', function() {
-        if (idx >= state.order.length - 1) return;
-        var tmp = state.order[idx + 1];
-        state.order[idx + 1] = state.order[idx];
-        state.order[idx] = tmp;
-        previewCursor = 0;
-        setDirty(true);
-        renderList();
-        renderPreview();
-      });
-      nudge.appendChild(upBtn);
-      nudge.appendChild(dnBtn);
-
-      var sw = document.createElement('input');
-      sw.type = 'checkbox';
-      sw.className = 'pbl-toggle';
-      sw.checked = isOn;
-      sw.disabled = locked;
-      sw.setAttribute('aria-label', 'Enable ' + tile.name);
-      sw.addEventListener('change', function() {
-        if (locked) { sw.checked = true; return; }
-        state.enabled[tileId] = sw.checked;
-        previewCursor = 0;
-        setDirty(true);
-        renderList();
-        renderTimersTab();
-        renderPreview();
-      });
-
-      row.appendChild(handle);
-      row.appendChild(dot);
       row.appendChild(txt);
-      row.appendChild(nudge);
-      row.appendChild(sw);
+
+      if (!editMode && tile.isCustom) {
+        var iconBtn = document.createElement('button');
+        iconBtn.type = 'button';
+        iconBtn.className = 'pbl-btn pbl-btn-sm';
+        iconBtn.textContent = 'Icon';
+        iconBtn.addEventListener('click', function(e) {
+          e.stopPropagation();
+          var ca = state.customApps[tile.customIdx];
+          openCustomIconModal(ca, tile.customIdx);
+        });
+        row.appendChild(iconBtn);
+      }
+
+      if (editMode) {
+        var remBtn = document.createElement('button');
+        remBtn.type = 'button';
+        remBtn.className = 'pbl-remove-btn';
+        remBtn.textContent = '×';
+        remBtn.setAttribute('aria-label', 'Remove ' + tile.name);
+        remBtn.disabled = items.length <= 1;
+        remBtn.addEventListener('click', function(e) {
+          e.stopPropagation();
+          removeCarouselAt(idx);
+        });
+        row.appendChild(remBtn);
+      }
+
       utilityList.appendChild(row);
     });
   }
+
+  function suggestIconForApp(name, type) {
+    var n = String(name || '').toLowerCase();
+    if (n.indexOf('music') !== -1 || n.indexOf('spotify') !== -1 || n.indexOf('audio') !== -1) return 4;
+    if (n.indexOf('weather') !== -1 || n.indexOf('rain') !== -1) return 5;
+    if (n.indexOf('quiet') !== -1 || n.indexOf('sleep') !== -1 || n.indexOf('night') !== -1) return 7;
+    if (n.indexOf('alarm') !== -1 || n.indexOf('notif') !== -1 || n.indexOf('remind') !== -1) return 8;
+    if (n.indexOf('cal') !== -1 || n.indexOf('timeline') !== -1) return 9;
+    if (n.indexOf('chat') !== -1 || n.indexOf('sms') !== -1 || n.indexOf('msg') !== -1 || n.indexOf('note') !== -1) return 10;
+    if (n.indexOf('todo') !== -1 || n.indexOf('task') !== -1 || n.indexOf('check') !== -1) return 11;
+    if (n.indexOf('home') !== -1 || n.indexOf('hue') !== -1 || n.indexOf('light') !== -1) return 12;
+    if (n.indexOf('setting') !== -1 || n.indexOf('config') !== -1) return 13;
+    if (n.indexOf('map') !== -1 || n.indexOf('transit') !== -1 || n.indexOf('bus') !== -1 || n.indexOf('train') !== -1) return 14;
+    if (n.indexOf('game') !== -1 || n.indexOf('tetris') !== -1 || n.indexOf('chess') !== -1) return 15;
+    if (n.indexOf('run') !== -1 || n.indexOf('health') !== -1 || n.indexOf('sport') !== -1 || n.indexOf('fit') !== -1) return 17;
+    if (n.indexOf('bike') !== -1 || n.indexOf('cycl') !== -1) return 18;
+    if (n.indexOf('car') !== -1 || n.indexOf('park') !== -1 || n.indexOf('uber') !== -1) return 19;
+    if (n.indexOf('voice') !== -1 || n.indexOf('mic') !== -1 || n.indexOf('claude') !== -1 || n.indexOf('gpt') !== -1) return 20;
+    if (n.indexOf('stock') !== -1 || n.indexOf('pay') !== -1 || n.indexOf('bank') !== -1) return 22;
+    if (n.indexOf('cam') !== -1 || n.indexOf('photo') !== -1) return 23;
+    if (n.indexOf('backlight') !== -1 || n.indexOf('sun') !== -1) return 6;
+    if (type === 'shortcut') return 2;
+    return 0;
+  }
+
+  function syncModalViewport() {
+    if (!modalState.open) return;
+    var modalEl = addModalBackdrop.querySelector('.pbl-modal');
+    if (!modalEl) return;
+    var vv = window.visualViewport;
+    if (vv && typeof vv.height === 'number' && vv.height > 0) {
+      addModalBackdrop.style.top = Math.max(0, Math.round(vv.offsetTop || 0)) + 'px';
+      addModalBackdrop.style.height = Math.round(vv.height) + 'px';
+      addModalBackdrop.style.bottom = 'auto';
+      modalEl.style.maxHeight = Math.max(180, Math.round(vv.height - 24)) + 'px';
+    } else {
+      addModalBackdrop.style.top = '0px';
+      addModalBackdrop.style.height = '';
+      addModalBackdrop.style.bottom = '0px';
+      modalEl.style.maxHeight = '86vh';
+    }
+  }
+
+  if (window.visualViewport && typeof window.visualViewport.addEventListener === 'function') {
+    window.visualViewport.addEventListener('resize', syncModalViewport);
+    window.visualViewport.addEventListener('scroll', syncModalViewport);
+  }
+  window.addEventListener('resize', syncModalViewport);
+
+  function closeAddModal() {
+    modalState.open = false;
+    addModalBackdrop.hidden = true;
+    addModalBackdrop.style.top = '';
+    addModalBackdrop.style.height = '';
+    addModalBackdrop.style.bottom = '';
+    var modalEl = addModalBackdrop.querySelector('.pbl-modal');
+    if (modalEl) modalEl.style.maxHeight = '';
+  }
+
+  function openAddModal() {
+    modalState = { open: true, step: 'choose', app: null, editCustomIdx: -1, wcSlotIdx: -1, iconId: 0, label: '', filter: '' };
+    addModalBackdrop.hidden = false;
+    syncModalViewport();
+    renderAddModal();
+  }
+
+  function openCustomIconModal(appObj, customIdx) {
+    modalState = {
+      open: true,
+      step: 'pick-icon',
+      app: { uuid: appObj.uuid, name: appObj.name, type: appObj.type },
+      editCustomIdx: customIdx,
+      wcSlotIdx: -1,
+      iconId: appObj.iconId || 0,
+      label: appObj.label || sanitizeCustomLabelClient(appObj.name),
+      filter: ''
+    };
+    addModalBackdrop.hidden = false;
+    syncModalViewport();
+    renderAddModal();
+  }
+
+  function openWcCityModal(slotIdx) {
+    var cur = state.wcCities[slotIdx] || DEFAULT_WC_CITIES[slotIdx];
+    modalState = {
+      open: true,
+      step: 'pick-wc-city',
+      app: null,
+      editCustomIdx: -1,
+      wcSlotIdx: slotIdx,
+      iconId: 0,
+      label: '',
+      filter: '',
+      currentLabel: cur.label
+    };
+    addModalBackdrop.hidden = false;
+    syncModalViewport();
+    renderAddModal();
+  }
+
+  function requestInstalledApps() {
+    installedAppsState.status = 'loading';
+    renderAddModal();
+    sendToPkjs({ type: 'loadApps' }).then(function(res) {
+      if (res && res.installedApps) installedAppsState = res.installedApps;
+      if (res && Array.isArray(res.systemShortcuts)) systemShortcuts = res.systemShortcuts;
+      if (modalState.open && modalState.step === 'pick-app') renderAddModal();
+    });
+  }
+
+  function renderAddModal() {
+    addModalBody.innerHTML = '';
+    if (modalState.step === 'pick-wc-city') {
+      var sIdx = modalState.wcSlotIdx;
+      addModalTitle.textContent = 'City ' + (sIdx + 1);
+      addModalBack.hidden = true;
+
+      var nickLbl = document.createElement('div');
+      nickLbl.className = 'pbl-section-lbl';
+      nickLbl.textContent = 'Nickname (optional)';
+      addModalBody.appendChild(nickLbl);
+
+      var nickRow = document.createElement('div');
+      nickRow.style.display = 'flex';
+      nickRow.style.gap = '8px';
+      var nickInput = document.createElement('input');
+      nickInput.type = 'text';
+      nickInput.maxLength = 9;
+      nickInput.className = 'pbl-search-input';
+      nickInput.placeholder = modalState.currentLabel || 'Use city name';
+      nickInput.value = modalState.label;
+      nickInput.addEventListener('input', function() {
+        modalState.label = nickInput.value;
+      });
+      var saveNickBtn = document.createElement('button');
+      saveNickBtn.type = 'button';
+      saveNickBtn.className = 'pbl-btn pbl-btn-sm pbl-btn-accent-sm';
+      saveNickBtn.textContent = 'Rename';
+      saveNickBtn.addEventListener('click', function() {
+        var clean = String(modalState.label || '').toUpperCase().replace(/[^A-Z0-9 \-.]/g, '').replace(/\s+/g, ' ').trim().slice(0, 9);
+        if (clean) {
+          state.wcCities[sIdx].label = clean;
+          setDirty(true);
+          closeAddModal();
+          renderTimersTab();
+        }
+      });
+      nickRow.appendChild(nickInput);
+      nickRow.appendChild(saveNickBtn);
+      addModalBody.appendChild(nickRow);
+
+      var searchInput = document.createElement('input');
+      searchInput.type = 'search';
+      searchInput.className = 'pbl-search-input';
+      searchInput.placeholder = 'Search city or UTC offset…';
+      searchInput.value = modalState.filter;
+      searchInput.addEventListener('input', function() {
+        modalState.filter = searchInput.value;
+        renderWcCityResults(resultsWrap, sIdx);
+      });
+      addModalBody.appendChild(searchInput);
+
+      var resultsWrap = document.createElement('div');
+      resultsWrap.style.display = 'flex';
+      resultsWrap.style.flexDirection = 'column';
+      resultsWrap.style.gap = '8px';
+      addModalBody.appendChild(resultsWrap);
+      renderWcCityResults(resultsWrap, sIdx);
+      return;
+    }
+
+    if (modalState.step === 'choose') {
+      addModalTitle.textContent = 'Add to Carousel';
+      addModalBack.hidden = true;
+
+      var customFull = state.customApps.length >= CUSTOM_APP_MAX;
+      var customCard = document.createElement('button');
+      customCard.type = 'button';
+      customCard.className = 'pbl-pick-card is-featured';
+      customCard.disabled = customFull;
+      customCard.innerHTML =
+        '<span class="pbl-item-icon-badge" style="background:#FFFFFF;">' + customIconSvg(24, '#18181B', '#FFFFFF', 18) + '</span>' +
+        '<div class="pbl-item-text">' +
+          '<div class="pbl-item-name">Custom App <span class="pbl-badge-sm">' + state.customApps.length + '/' + CUSTOM_APP_MAX + '</span></div>' +
+          '<div class="pbl-item-sub">' + (customFull ? 'Limit reached' : 'Installed Pebble app or shortcut') + '</div>' +
+        '</div>';
+      customCard.addEventListener('click', function() {
+        modalState.step = 'pick-app';
+        modalState.filter = '';
+        requestInstalledApps();
+      });
+      addModalBody.appendChild(customCard);
+
+      var addedBuiltins = {};
+      state.carouselOrder.forEach(function(id) { if (id < TILES.length) addedBuiltins[id] = true; });
+      var availableBuiltins = TILES.filter(function(t) { return !addedBuiltins[t.id]; });
+
+      var sec = document.createElement('div');
+      sec.className = 'pbl-section-lbl';
+      sec.textContent = availableBuiltins.length ? 'Utilities' : 'All utilities added';
+      addModalBody.appendChild(sec);
+
+      availableBuiltins.forEach(function(t) {
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'pbl-pick-card';
+        btn.innerHTML =
+          '<span class="pbl-dot" style="background:' + t.color + ';"></span>' +
+          '<div class="pbl-item-text">' +
+            '<div class="pbl-item-name">' + t.name + '</div>' +
+            '<div class="pbl-item-sub">' + t.sub + '</div>' +
+          '</div>';
+        btn.addEventListener('click', function() {
+          state.carouselOrder.push(t.id);
+          syncLegacyFromCarousel(state);
+          setDirty(true);
+          closeAddModal();
+          renderList();
+          renderTimersTab();
+        });
+        addModalBody.appendChild(btn);
+      });
+      return;
+    }
+
+    if (modalState.step === 'pick-app') {
+      addModalTitle.textContent = 'Pick Installed App';
+      addModalBack.hidden = false;
+
+      var topRow = document.createElement('div');
+      topRow.style.display = 'flex';
+      topRow.style.gap = '8px';
+      var search = document.createElement('input');
+      search.type = 'search';
+      search.className = 'pbl-search-input';
+      search.placeholder = 'Search apps…';
+      search.value = modalState.filter;
+      search.addEventListener('input', function() {
+        modalState.filter = search.value;
+        renderAddModal();
+        var nextInput = addModalBody.querySelector('.pbl-search-input');
+        if (nextInput) { nextInput.focus(); nextInput.setSelectionRange(nextInput.value.length, nextInput.value.length); }
+      });
+      var refBtn = document.createElement('button');
+      refBtn.type = 'button';
+      refBtn.className = 'pbl-btn pbl-btn-sm';
+      refBtn.textContent = 'Refresh';
+      refBtn.addEventListener('click', requestInstalledApps);
+      topRow.appendChild(search);
+      topRow.appendChild(refBtn);
+      addModalBody.appendChild(topRow);
+
+      var addedUuids = {};
+      state.customApps.forEach(function(a) { addedUuids[a.uuid.toLowerCase()] = true; });
+      var q = modalState.filter.trim().toLowerCase();
+
+      if (installedAppsState.status === 'loading') {
+        var ld = document.createElement('div');
+        ld.className = 'pbl-hint';
+        ld.textContent = 'Loading installed apps…';
+        addModalBody.appendChild(ld);
+      } else if (installedAppsState.status === 'denied') {
+        var dn = document.createElement('div');
+        dn.className = 'pbl-hint';
+        dn.style.color = 'var(--pbl-pink)';
+        dn.textContent = 'Allow "Read Apps" in the Pebble app permissions bar, then tap Refresh.';
+        addModalBody.appendChild(dn);
+      }
+
+      var apps = (installedAppsState.apps || []).filter(function(a) {
+        return !q || a.name.toLowerCase().indexOf(q) !== -1;
+      });
+      if (apps.length) {
+        var lblA = document.createElement('div');
+        lblA.className = 'pbl-section-lbl';
+        lblA.textContent = 'Installed (' + apps.length + ')';
+        addModalBody.appendChild(lblA);
+        apps.forEach(function(a) {
+          var already = !!addedUuids[a.uuid.toLowerCase()];
+          var card = document.createElement('button');
+          card.type = 'button';
+          card.className = 'pbl-pick-card';
+          card.disabled = already;
+          card.innerHTML =
+            '<div class="pbl-item-text">' +
+              '<div class="pbl-item-name">' + a.name +
+                '<span class="pbl-badge-sm">' + (already ? 'Added' : (a.type === 'watchface' ? 'Face' : 'App')) + '</span>' +
+              '</div>' +
+            '</div>';
+          card.addEventListener('click', function() {
+            modalState.app = a;
+            modalState.editCustomIdx = -1;
+            modalState.label = sanitizeCustomLabelClient(a.name);
+            modalState.iconId = suggestIconForApp(a.name, a.type);
+            modalState.step = 'pick-icon';
+            renderAddModal();
+          });
+          addModalBody.appendChild(card);
+        });
+      }
+
+      var shortcuts = (systemShortcuts || []).filter(function(s) {
+        return !q || s.name.toLowerCase().indexOf(q) !== -1;
+      });
+      if (shortcuts.length) {
+        var lblS = document.createElement('div');
+        lblS.className = 'pbl-section-lbl';
+        lblS.textContent = 'System Shortcuts';
+        addModalBody.appendChild(lblS);
+        shortcuts.forEach(function(s) {
+          var already = !!addedUuids[s.uuid.toLowerCase()];
+          var card = document.createElement('button');
+          card.type = 'button';
+          card.className = 'pbl-pick-card';
+          card.disabled = already;
+          card.innerHTML =
+            '<div class="pbl-item-text">' +
+              '<div class="pbl-item-name">' + s.name +
+                '<span class="pbl-badge-sm">' + (already ? 'Added' : 'Shortcut') + '</span>' +
+              '</div>' +
+            '</div>';
+          card.addEventListener('click', function() {
+            modalState.app = s;
+            modalState.editCustomIdx = -1;
+            modalState.label = sanitizeCustomLabelClient(s.name);
+            modalState.iconId = suggestIconForApp(s.name, 'shortcut');
+            modalState.step = 'pick-icon';
+            renderAddModal();
+          });
+          addModalBody.appendChild(card);
+        });
+      }
+      return;
+    }
+
+    if (modalState.step === 'pick-icon' && modalState.app) {
+      var isEditing = modalState.editCustomIdx >= 0;
+      addModalTitle.textContent = isEditing ? 'Edit Icon & Label' : modalState.app.name;
+      addModalBack.hidden = isEditing;
+
+      var labelInput = document.createElement('input');
+      labelInput.type = 'text';
+      labelInput.maxLength = 14;
+      labelInput.className = 'pbl-search-input';
+      labelInput.placeholder = 'Label';
+      labelInput.value = modalState.label;
+      labelInput.addEventListener('input', function() {
+        modalState.label = labelInput.value;
+      });
+      addModalBody.appendChild(labelInput);
+
+      var grid = document.createElement('div');
+      grid.className = 'pbl-icon-grid';
+      CUSTOM_ICONS.forEach(function(ic, i) {
+        var cell = document.createElement('button');
+        cell.type = 'button';
+        cell.className = 'pbl-icon-cell' + (modalState.iconId === i ? ' is-selected' : '');
+        cell.innerHTML = customIconSvg(i, '#18181B', modalState.iconId === i ? '#FFCC00' : '#FFFFFF', 24) +
+          '<span>' + ic.name + '</span>';
+        cell.addEventListener('click', function() {
+          modalState.iconId = i;
+          renderAddModal();
+        });
+        grid.appendChild(cell);
+      });
+      addModalBody.appendChild(grid);
+
+      var confirmBtn = document.createElement('button');
+      confirmBtn.type = 'button';
+      confirmBtn.className = 'pbl-btn pbl-btn-primary';
+      confirmBtn.textContent = isEditing ? 'Save' : 'Add to Carousel';
+      confirmBtn.addEventListener('click', function() {
+        var cleanLabel = sanitizeCustomLabelClient(modalState.label || modalState.app.name);
+        if (isEditing) {
+          var target = state.customApps[modalState.editCustomIdx];
+          if (target) {
+            target.label = cleanLabel;
+            target.iconId = modalState.iconId;
+          }
+        } else {
+          if (state.customApps.length >= CUSTOM_APP_MAX) return;
+          var newSlot = state.customApps.length;
+          state.customApps.push({
+            uuid: modalState.app.uuid.toLowerCase(),
+            name: modalState.app.name,
+            label: cleanLabel,
+            iconId: modalState.iconId,
+            type: modalState.app.type || 'watchapp'
+          });
+          state.carouselOrder.push(TILES.length + newSlot);
+          syncLegacyFromCarousel(state);
+        }
+        setDirty(true);
+        closeAddModal();
+        renderList();
+      });
+      addModalBody.appendChild(confirmBtn);
+    }
+  }
+
+  function renderWcCityResults(wrap, slotIdx) {
+    wrap.innerHTML = '';
+    var q = modalState.filter.trim().toLowerCase();
+    var matches = WC_CITY_CATALOG.filter(function(entry) {
+      if (!q) return true;
+      var offStr = formatUtcOffset(resolveCityOffsetMin(entry)).toLowerCase();
+      return entry.city.toLowerCase().indexOf(q) !== -1 ||
+             entry.region.toLowerCase().indexOf(q) !== -1 ||
+             offStr.indexOf(q) !== -1;
+    });
+    matches.forEach(function(entry) {
+      var offMin = resolveCityOffsetMin(entry);
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'pbl-pick-card';
+      btn.innerHTML =
+        '<div class="pbl-item-text">' +
+          '<div class="pbl-item-name">' + entry.city + '</div>' +
+          '<div class="pbl-item-sub">' + entry.region + '</div>' +
+        '</div>' +
+        '<span class="pbl-wc-slot-off">' + formatUtcOffset(offMin) + '</span>';
+      btn.addEventListener('click', function() {
+        var nick = String(modalState.label || '').toUpperCase().replace(/[^A-Z0-9 \-.]/g, '').replace(/\s+/g, ' ').trim().slice(0, 9);
+        var fallbackName = entry.city.toUpperCase().replace(/[^A-Z0-9 \-.]/g, '').slice(0, 9);
+        state.wcCities[slotIdx] = {
+          label: nick || fallbackName,
+          offsetMin: offMin
+        };
+        setDirty(true);
+        closeAddModal();
+        renderTimersTab();
+      });
+      wrap.appendChild(btn);
+    });
+    if (!matches.length) {
+      var empty = document.createElement('div');
+      empty.className = 'pbl-hint';
+      empty.textContent = 'No matching cities.';
+      wrap.appendChild(empty);
+    }
+  }
+
+  addUtilBtn.addEventListener('click', openAddModal);
+  editListBtn.addEventListener('click', function() {
+    editMode = !editMode;
+    renderList();
+  });
+  addModalClose.addEventListener('click', closeAddModal);
+  addModalBackdrop.addEventListener('click', function(e) {
+    if (e.target === addModalBackdrop) closeAddModal();
+  });
+  addModalBack.addEventListener('click', function() {
+    if (modalState.step === 'pick-icon') modalState.step = 'pick-app';
+    else modalState.step = 'choose';
+    renderAddModal();
+  });
 
   function renderLookTab() {
     document.querySelectorAll('#backModeSeg button').forEach(function(btn) {
@@ -1956,41 +2859,20 @@
     wcBody.innerHTML = '';
     if (wcOn) {
       state.wcCities.forEach(function(city, idx) {
-        var wr = document.createElement('div');
-        wr.className = 'pbl-wc-row';
-        var inp = document.createElement('input');
-        inp.type = 'text';
-        inp.className = 'pbl-input';
-        inp.maxLength = 9;
-        inp.value = city.label;
-        inp.placeholder = DEFAULT_WC_CITIES[idx].label;
-        inp.setAttribute('aria-label', 'City ' + (idx + 1) + ' name');
-        inp.addEventListener('input', function() {
-          var clean = inp.value.toUpperCase().replace(/[^A-Z0-9 \-.]/g, '').slice(0, 9);
-          state.wcCities[idx].label = clean || DEFAULT_WC_CITIES[idx].label;
-          setDirty(true);
-        });
-        var sel = document.createElement('select');
-        sel.className = 'pbl-select';
-        sel.setAttribute('aria-label', 'City ' + (idx + 1) + ' UTC offset');
-        WC_OFFSETS.forEach(function(pair) {
-          var opt = document.createElement('option');
-          opt.value = String(pair[0]);
-          opt.textContent = pair[1];
-          if (city.offsetMin === pair[0]) opt.selected = true;
-          sel.appendChild(opt);
-        });
-        sel.addEventListener('change', function() {
-          state.wcCities[idx].offsetMin = parseInt(sel.value, 10) || 0;
-          setDirty(true);
-        });
-        wr.appendChild(inp); wr.appendChild(sel);
-        wcBody.appendChild(wr);
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'pbl-wc-slot-btn';
+        btn.setAttribute('aria-label', 'Edit city ' + (idx + 1) + ': ' + city.label);
+        btn.innerHTML =
+          '<span class="pbl-wc-slot-name">' + city.label + '</span>' +
+          '<span class="pbl-wc-slot-off">' + formatUtcOffset(city.offsetMin) + ' ›</span>';
+        btn.addEventListener('click', function() { openWcCityModal(idx); });
+        wcBody.appendChild(btn);
       });
     } else {
       var wm = document.createElement('div');
       wm.className = 'pbl-muted-box';
-      wm.textContent = 'World Clock is hidden — enable it in Carousel to edit cities.';
+      wm.textContent = 'Not in Carousel.';
       wcBody.appendChild(wm);
     }
 
@@ -2032,7 +2914,6 @@
   }
 
   function renderAll() {
-    renderPreview();
     renderList();
     renderLookTab();
     renderTimersTab();
@@ -2053,13 +2934,6 @@
         p.classList.toggle('is-active', p.getAttribute('data-panel') === name);
       });
     });
-  });
-
-  // Watch preview tap cycles active splash tiles
-  document.getElementById('watchPreviewBtn').addEventListener('click', function() {
-    var active = enabledOrder();
-    if (active.length > 1) previewCursor = (previewCursor + 1) % active.length;
-    renderPreview();
   });
 
   // Controls tab listeners
@@ -2239,6 +3113,8 @@
       sendToPkjs({ type: 'load' }).then(function(res) {
         if (res && res.settings) state = sanitizeClientState(res.settings);
         if (res && res.status) liveStatus = res.status;
+        if (res && res.installedApps) installedAppsState = res.installedApps;
+        if (res && Array.isArray(res.systemShortcuts)) systemShortcuts = res.systemShortcuts;
         setDirty(false);
         renderAll();
       });
