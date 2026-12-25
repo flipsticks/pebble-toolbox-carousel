@@ -1,3 +1,7 @@
+# Toolbox Carousel (FlipUtils) 2.3.1
+
+Updated the app and watch menu icons to a cleaner black and white Rolodex design.
+
 # Toolbox Carousel (FlipUtils) 2.3.0
 
 Added custom apps - pin any app or shortcut from your watch alongside the built-in widgets;
