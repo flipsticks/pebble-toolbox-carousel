@@ -1100,6 +1100,50 @@
     margin-top: 4px;
   }
 
+  .pbl-unavail-toggle {
+    appearance: none;
+    width: 100%;
+    border: none;
+    background: transparent;
+    color: var(--pbl-ink);
+    font: inherit;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    cursor: pointer;
+    text-align: left;
+  }
+
+  .pbl-unavail-list {
+    margin-top: 10px;
+    padding-top: 8px;
+    border-top: 2px dashed rgba(24, 24, 27, 0.16);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .pbl-unavail-item {
+    background: var(--pbl-surface-alt);
+    border: 1.5px solid rgba(24, 24, 27, 0.22);
+    border-radius: var(--pbl-r-ui);
+    padding: 8px 10px;
+  }
+
+  .pbl-unavail-name {
+    font-size: 12.5px;
+    font-weight: 800;
+    color: var(--pbl-ink);
+  }
+
+  .pbl-unavail-reason {
+    font-size: 11.5px;
+    color: var(--pbl-muted);
+    margin-top: 2px;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { transition: none !important; }
   }
@@ -1154,6 +1198,17 @@
         <div id="utilityList" class="pbl-list"></div>
         <div id="listNote" class="pbl-list-note"></div>
       </div>
+
+      <div id="unavailCard" class="pbl-card pbl-card-warm" hidden>
+        <button type="button" id="unavailToggle" class="pbl-unavail-toggle" aria-expanded="false">
+          <span class="pbl-card-title" id="unavailTitle">Unavailable on this watch</span>
+          <span style="display:inline-flex; align-items:center; gap:6px;">
+            <span id="unavailCount" class="pbl-meta">0 hidden</span>
+            <span id="unavailChevron" class="pbl-meta">▾</span>
+          </span>
+        </button>
+        <div id="unavailDrawer" class="pbl-unavail-list" hidden></div>
+      </div>
     </section>
 
     <!-- TAB 2: CONTROLS & APPEARANCE -->
@@ -1186,14 +1241,14 @@
 
       <div class="pbl-card">
         <div class="pbl-card-head">
-          <span class="pbl-card-title">Splash Color</span>
+          <span id="splashColorTitle" class="pbl-card-title">Splash Color</span>
           <span id="colorBadge" class="pbl-meta">#000000 · White text</span>
         </div>
         <div class="pbl-swatches" id="quickSwatches"></div>
         <div id="gcolorGrid" class="pbl-gcolor-grid" hidden></div>
       </div>
 
-      <div class="pbl-card">
+      <div id="touchCard" class="pbl-card">
         <div class="pbl-card-head">
           <span class="pbl-card-title">Touch</span>
         </div>
@@ -1262,7 +1317,7 @@
           <button type="button" class="pbl-chip" data-bpm="120">120</button>
           <button type="button" class="pbl-chip" data-bpm="140">140</button>
         </div>
-        <div class="pbl-row">
+        <div id="metroOutputRow" class="pbl-row">
           <div>
             <div class="pbl-label">Beat Output</div>
             <div class="pbl-hint">Hold Select on watch</div>
@@ -1286,7 +1341,7 @@
           <button type="button" data-vibe="3">3×</button>
           <button type="button" data-vibe="4">None</button>
         </div>
-        <div class="pbl-row" style="margin-top:8px;">
+        <div id="chimeRow" class="pbl-row" style="margin-top:8px;">
           <div class="pbl-label">Speaker Chime</div>
           <input id="chimeToggle" class="pbl-toggle" type="checkbox" checked>
         </div>
@@ -1748,10 +1803,62 @@
   var pkjsTarget = null;
   var resetTimer = null;
 
+  function resolveWatchCapabilities(raw) {
+    var platform = 'emery';
+    if (typeof raw === 'string' && raw) {
+      platform = raw.toLowerCase();
+    } else if (raw && typeof raw === 'object' && raw.platform) {
+      platform = String(raw.platform).toLowerCase();
+    } else if (typeof window !== 'undefined' && window.location && window.location.search) {
+      var m = window.location.search.match(/[?&]platform=([a-z0-9_-]+)/i);
+      if (m) platform = m[1].toLowerCase();
+    }
+    var base = platform === 'flint'
+      ? { platform: 'flint', model: 'Pebble 2 Duo', shape: 'rect', color: false, touch: false, speaker: true, rgbBacklight: false, compass: true }
+      : platform === 'gabbro'
+      ? { platform: 'gabbro', model: 'Pebble Round 2', shape: 'round', color: true, touch: true, speaker: false, rgbBacklight: false, compass: true }
+      : { platform: platform, model: platform === 'emery' ? 'Pebble Time 2' : 'Pebble Watch', shape: 'rect', color: true, touch: true, speaker: true, rgbBacklight: true, compass: true };
+    if (raw && typeof raw === 'object') {
+      ['model', 'shape', 'color', 'touch', 'speaker', 'rgbBacklight', 'compass'].forEach(function(k) {
+        if (typeof raw[k] !== 'undefined') base[k] = raw[k];
+      });
+    }
+    return base;
+  }
+
+  var watchCaps = resolveWatchCapabilities();
+
+  function getUnavailableFeatures(caps) {
+    var list = [];
+    if (!caps.compass) {
+      list.push({ name: 'Compass', reason: 'Not available — this watch lacks a compass sensor.' });
+    }
+    if (!caps.touch) {
+      list.push({ name: 'Touch gestures', reason: 'Not available — this watch lacks a touchscreen.' });
+    }
+    if (!caps.speaker) {
+      list.push({ name: 'Speaker chimes & volume', reason: 'Not available — this watch lacks a built-in speaker.' });
+      list.push({ name: 'Metronome speaker mode', reason: 'Uses vibration alerts only because this watch lacks a speaker.' });
+    }
+    if (!caps.color) {
+      list.push({ name: '64-colour splash palette', reason: 'Monochrome display uses Black or White splash screens.' });
+      list.push({ name: 'Lantern colour modes', reason: 'Monochrome display & white backlight — Lantern uses bright white mode.' });
+    } else if (!caps.rgbBacklight) {
+      list.push({ name: 'RGB backlight tint', reason: 'Lantern colours show on screen with a standard white backlight.' });
+    }
+    return list;
+  }
+
   var statusPill = document.getElementById('statusPill');
   var utilityList = document.getElementById('utilityList');
   var activeCountMeta = document.getElementById('activeCountMeta');
   var listNote = document.getElementById('listNote');
+  var unavailCard = document.getElementById('unavailCard');
+  var unavailToggle = document.getElementById('unavailToggle');
+  var unavailTitle = document.getElementById('unavailTitle');
+  var unavailCount = document.getElementById('unavailCount');
+  var unavailChevron = document.getElementById('unavailChevron');
+  var unavailDrawer = document.getElementById('unavailDrawer');
   var addUtilBtn = document.getElementById('addUtilBtn');
   var editListBtn = document.getElementById('editListBtn');
   var addModalBackdrop = document.getElementById('addModalBackdrop');
@@ -1763,9 +1870,11 @@
   var backModeHint = document.getElementById('backModeHint');
   var lingerSlider = document.getElementById('lingerSlider');
   var lingerReadout = document.getElementById('lingerReadout');
+  var splashColorTitle = document.getElementById('splashColorTitle');
   var colorBadge = document.getElementById('colorBadge');
   var quickSwatches = document.getElementById('quickSwatches');
   var gcolorGrid = document.getElementById('gcolorGrid');
+  var touchCard = document.getElementById('touchCard');
   var touchToggle = document.getElementById('touchToggle');
 
   var timerCard = document.getElementById('timerCard');
@@ -1778,7 +1887,9 @@
   var tipBody = document.getElementById('tipBody');
   var tipDefaultMeta = document.getElementById('tipDefaultMeta');
   var wcBody = document.getElementById('wcBody');
+  var metroOutputRow = document.getElementById('metroOutputRow');
   var alertsCard = document.getElementById('alertsCard');
+  var chimeRow = document.getElementById('chimeRow');
   var chimeToggle = document.getElementById('chimeToggle');
   var chimeDrawer = document.getElementById('chimeDrawer');
   var volSlider = document.getElementById('volSlider');
@@ -2030,8 +2141,9 @@
   function renderList() {
     utilityList.innerHTML = '';
     var items = state.carouselOrder;
-    var bgHex = intToHex(state.splashColor);
-    var inkHex = usesWhiteInk(state.splashColor) ? '#FFFFFF' : '#000000';
+    var whiteInk = usesWhiteInk(state.splashColor);
+    var bgHex = watchCaps.color ? intToHex(state.splashColor) : (whiteInk ? '#000000' : '#FFFFFF');
+    var inkHex = whiteInk ? '#FFFFFF' : '#000000';
     activeCountMeta.textContent = items.length + (items.length === 1 ? ' item' : ' items');
     editListBtn.textContent = editMode ? 'Done' : 'Edit';
     editListBtn.classList.toggle('pbl-btn-active-sm', editMode);
@@ -2571,6 +2683,38 @@
     renderAddModal();
   });
 
+  function renderUnavailableSubmenu() {
+    var items = getUnavailableFeatures(watchCaps);
+    if (!items.length) {
+      unavailCard.hidden = true;
+      return;
+    }
+    unavailCard.hidden = false;
+    unavailTitle.textContent = 'Unavailable on ' + (watchCaps.model || 'this watch');
+    unavailCount.textContent = items.length + ' hidden';
+    unavailDrawer.innerHTML = '';
+    items.forEach(function(item) {
+      var row = document.createElement('div');
+      row.className = 'pbl-unavail-item';
+      var nm = document.createElement('div');
+      nm.className = 'pbl-unavail-name';
+      nm.textContent = item.name;
+      var rs = document.createElement('div');
+      rs.className = 'pbl-unavail-reason';
+      rs.textContent = item.reason;
+      row.appendChild(nm);
+      row.appendChild(rs);
+      unavailDrawer.appendChild(row);
+    });
+  }
+
+  unavailToggle.addEventListener('click', function() {
+    var open = unavailDrawer.hidden;
+    unavailDrawer.hidden = !open;
+    unavailToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+    unavailChevron.textContent = open ? '▴' : '▾';
+  });
+
   function renderLookTab() {
     document.querySelectorAll('#backModeSeg button').forEach(function(btn) {
       btn.classList.toggle('is-active', parseInt(btn.getAttribute('data-back'), 10) === state.backMode);
@@ -2585,60 +2729,86 @@
       btn.classList.toggle('is-active', v === state.lingerTenths);
     });
 
-    var inkTxt = usesWhiteInk(state.splashColor) ? 'White text' : 'Black text';
-    colorBadge.textContent = intToHex(state.splashColor) + ' · ' + inkTxt;
-
     quickSwatches.innerHTML = '';
-    FAVORITE_COLORS.forEach(function(c) {
-      var b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'pbl-swatch' + (state.splashColor === c.num ? ' is-active' : '');
-      b.style.background = intToHex(c.num);
-      b.title = c.name + ' (' + intToHex(c.num) + ')';
-      b.addEventListener('click', function() {
-        state.splashColor = c.num;
-        setDirty(true);
-        renderLookTab();
-        renderPreview();
-      });
-      quickSwatches.appendChild(b);
-    });
-
-    var gridBtn = document.createElement('button');
-    gridBtn.type = 'button';
-    gridBtn.className = 'pbl-chip' + (!gcolorGrid.hidden ? ' is-active' : '');
-    gridBtn.style.marginLeft = 'auto';
-    gridBtn.style.minHeight = '30px';
-    gridBtn.textContent = gcolorGrid.hidden ? '64 Grid ▾' : '64 Grid ▴';
-    gridBtn.addEventListener('click', function() {
-      gcolorGrid.hidden = !gcolorGrid.hidden;
-      renderLookTab();
-    });
-    quickSwatches.appendChild(gridBtn);
-
-    if (!gcolorGrid.childElementCount) {
-      ALL_64_COLORS.forEach(function(num) {
-        var cell = document.createElement('button');
-        cell.type = 'button';
-        cell.className = 'pbl-gcolor-cell';
-        cell.style.background = intToHex(num);
-        cell.setAttribute('data-color', String(num));
-        cell.title = intToHex(num);
-        cell.addEventListener('click', function() {
-          state.splashColor = num;
+    if (!watchCaps.color) {
+      splashColorTitle.textContent = 'Splash Style';
+      var isLight = !usesWhiteInk(state.splashColor);
+      colorBadge.textContent = isLight ? 'White · Black icon' : 'Black · White icon';
+      gcolorGrid.hidden = true;
+      [
+        { name: 'Black', num: 0x000000, active: !isLight },
+        { name: 'White', num: 0xFFFFFF, active: isLight }
+      ].forEach(function(c) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'pbl-swatch' + (c.active ? ' is-active' : '');
+        b.style.background = intToHex(c.num);
+        b.title = c.name;
+        b.addEventListener('click', function() {
+          state.splashColor = c.num;
           setDirty(true);
           renderLookTab();
-          renderPreview();
+          renderList();
         });
-        gcolorGrid.appendChild(cell);
+        quickSwatches.appendChild(b);
+      });
+    } else {
+      splashColorTitle.textContent = 'Splash Color';
+      var inkTxt = usesWhiteInk(state.splashColor) ? 'White text' : 'Black text';
+      colorBadge.textContent = intToHex(state.splashColor) + ' · ' + inkTxt;
+
+      FAVORITE_COLORS.forEach(function(c) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'pbl-swatch' + (state.splashColor === c.num ? ' is-active' : '');
+        b.style.background = intToHex(c.num);
+        b.title = c.name + ' (' + intToHex(c.num) + ')';
+        b.addEventListener('click', function() {
+          state.splashColor = c.num;
+          setDirty(true);
+          renderLookTab();
+          renderList();
+        });
+        quickSwatches.appendChild(b);
+      });
+
+      var gridBtn = document.createElement('button');
+      gridBtn.type = 'button';
+      gridBtn.className = 'pbl-chip' + (!gcolorGrid.hidden ? ' is-active' : '');
+      gridBtn.style.marginLeft = 'auto';
+      gridBtn.style.minHeight = '30px';
+      gridBtn.textContent = gcolorGrid.hidden ? '64 Grid ▾' : '64 Grid ▴';
+      gridBtn.addEventListener('click', function() {
+        gcolorGrid.hidden = !gcolorGrid.hidden;
+        renderLookTab();
+      });
+      quickSwatches.appendChild(gridBtn);
+
+      if (!gcolorGrid.childElementCount) {
+        ALL_64_COLORS.forEach(function(num) {
+          var cell = document.createElement('button');
+          cell.type = 'button';
+          cell.className = 'pbl-gcolor-cell';
+          cell.style.background = intToHex(num);
+          cell.setAttribute('data-color', String(num));
+          cell.title = intToHex(num);
+          cell.addEventListener('click', function() {
+            state.splashColor = num;
+            setDirty(true);
+            renderLookTab();
+            renderList();
+          });
+          gcolorGrid.appendChild(cell);
+        });
+      }
+      var cells = gcolorGrid.querySelectorAll('.pbl-gcolor-cell');
+      cells.forEach(function(cell) {
+        var n = parseInt(cell.getAttribute('data-color'), 10);
+        cell.classList.toggle('is-active', n === state.splashColor);
       });
     }
-    var cells = gcolorGrid.querySelectorAll('.pbl-gcolor-cell');
-    cells.forEach(function(cell) {
-      var n = parseInt(cell.getAttribute('data-color'), 10);
-      cell.classList.toggle('is-active', n === state.splashColor);
-    });
 
+    touchCard.hidden = !watchCaps.touch;
     touchToggle.checked = !!state.touchEnabled;
   }
 
@@ -2885,10 +3055,12 @@
     document.querySelectorAll('#vibeSeg button').forEach(function(btn) {
       btn.classList.toggle('is-active', parseInt(btn.getAttribute('data-vibe'), 10) === state.vibration);
     });
+    chimeRow.hidden = !watchCaps.speaker;
     chimeToggle.checked = !!state.speakerChime;
-    chimeDrawer.hidden = !state.speakerChime;
+    chimeDrawer.hidden = !watchCaps.speaker || !state.speakerChime;
     volSlider.value = String(state.speakerVolume);
     volReadout.textContent = state.speakerVolume + '%';
+    metroOutputRow.hidden = !watchCaps.speaker;
   }
 
   function renderPluginsTab() {
@@ -2920,6 +3092,7 @@
 
   function renderAll() {
     renderList();
+    renderUnavailableSubmenu();
     renderLookTab();
     renderTimersTab();
     renderPluginsTab();
@@ -3085,6 +3258,7 @@
     sendToPkjs({ type: 'reset' }).then(function(res) {
       if (res && res.settings) state = sanitizeClientState(res.settings);
       if (res && res.status) liveStatus = res.status;
+      if (res && res.watch) watchCaps = resolveWatchCapabilities(res.watch);
       dirty = false;
       showStatus('Reset', 'is-saved');
       setTimeout(function() { if (!dirty) setDirty(false); }, 1400);
@@ -3097,6 +3271,7 @@
     sendToPkjs({ type: 'save', settings: state }).then(function(res) {
       if (res && res.settings) state = sanitizeClientState(res.settings);
       if (res && res.status) liveStatus = res.status;
+      if (res && res.watch) watchCaps = resolveWatchCapabilities(res.watch);
       dirty = false;
       showStatus('Saved', 'is-saved');
       saveBtn.textContent = 'Saved';
@@ -3118,6 +3293,7 @@
       sendToPkjs({ type: 'load' }).then(function(res) {
         if (res && res.settings) state = sanitizeClientState(res.settings);
         if (res && res.status) liveStatus = res.status;
+        if (res && res.watch) watchCaps = resolveWatchCapabilities(res.watch);
         if (res && res.installedApps) installedAppsState = res.installedApps;
         if (res && Array.isArray(res.systemShortcuts)) systemShortcuts = res.systemShortcuts;
         setDirty(false);

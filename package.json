@@ -1,6 +1,6 @@
 {
   "name": "pebble_flip_utils",
-  "version": "2.3.1",
+  "version": "2.4.0",
   "author": "flipsticks",
   "private": true,
   "dependencies": {},
@@ -27,7 +27,9 @@
     "projectType": "native",
     "enableMultiJS": true,
     "targetPlatforms": [
-      "emery"
+      "emery",
+      "flint",
+      "gabbro"
     ],
     "watchapp": {
       "watchface": false,
@@ -58,9 +60,7 @@
           "type": "bitmap",
           "name": "MENU_ICON",
           "file": "icons/menu-icon.png",
-          "menuIcon": true,
-          "memoryFormat": "8Bit",
-          "storageFormat": "png"
+          "menuIcon": true
         }
       ]
     },

@@ -63,7 +63,8 @@ static inline FlipTugFrame flip_linger_tug_frame(uint16_t elapsed, uint16_t tug_
   FlipTugFrame frame = {0, 0, 1000, 1000};
   if (!tug_ms) return frame;
   uint32_t e = elapsed >= tug_ms ? tug_ms : elapsed;
-  int32_t p = (int32_t)((uint64_t)e * e * 1000u / ((uint64_t)tug_ms * tug_ms));
+  uint32_t frac = (e * 1000u) / tug_ms;
+  int32_t p = (int32_t)((frac * frac) / 1000u);
   frame.icon_x = (int16_t)(-(22 * p / 1000));
   frame.name_x = (int16_t)(-(10 * p / 1000));
   frame.scale_x = (int16_t)(1000 + 240 * p / 1000);
@@ -181,11 +182,11 @@ static inline int16_t flip_ease_out_cubic(uint16_t t) {
 static inline int16_t flip_ease_out_back(uint16_t t) {
   if (t == 0) return 0;
   if (t >= 1000) return 1000;
-  int64_t u = (int64_t)t - 1000;
-  int64_t u2 = u * u;
-  int64_t u3 = u2 * u;
+  int32_t u = (int32_t)t - 1000;
+  int32_t u2 = (u * u) / 1000;
+  int32_t u3 = (u2 * u) / 1000;
   // c1 = 1.70158 -> 1702, c3 = 2.70158 -> 2702
-  return (int16_t)(1000 + (2702LL * u3) / 1000000000LL + (1702LL * u2) / 1000000LL);
+  return (int16_t)(1000 + (2702 * u3 + 1702 * u2) / 1000);
 }
 
 static inline uint16_t flip_tile_entry_duration(uint8_t tile) {

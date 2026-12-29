@@ -1,3 +1,9 @@
+# Toolbox Carousel (FlipUtils) 2.4.0
+
+Added support for Pebble 2 Duo and Pebble Round 2 with layouts tailored to each display;
+Updated Settings to hide options not supported by your watch's hardware and list them under an Unavailable submenu;
+Misc memory and performance optimizations.
+
 # Toolbox Carousel (FlipUtils) 2.3.1
 
 Updated the app and watch menu icons to a cleaner black and white Rolodex design.

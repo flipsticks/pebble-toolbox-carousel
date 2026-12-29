@@ -1,13 +1,13 @@
 # Toolbox Carousel (FlipUtils)
 
-Toolbox Carousel (FlipUtils) is a **Pebble Time 2 / Emery** (SDK 4.44, Manifest v2) utility watchapp with twelve quick-launchable tools in one carousel.
+Toolbox Carousel (FlipUtils) is a **Pebble Time 2, Pebble 2 Duo, and Pebble Round 2** (SDK 4.44, Manifest v2) utility watchapp with twelve quick-launchable tools in one carousel. Layouts and settings adapt automatically to each watch's display and hardware (note: only Pebble Time 2 has been tested on physical hardware).
 
 ![Toolbox Carousel preview](preview_emery.gif)
 
 Default order (configurable): `Timer → Lantern → Stopwatch → Tally → Pomodoro → Dice → Compass → Find Phone → Metronome → Interval (HIIT) → Tip & Split → World Clock`
 
 - **Pebble App Store:** https://apps.repebble.com/193e37188d9341e7b19720a3
-- **Current version:** `2.2.0`
+- **Current version:** `2.4.0`
 
 ## Carousel & Navigation
 

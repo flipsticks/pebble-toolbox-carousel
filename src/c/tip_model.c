@@ -87,7 +87,7 @@ void tip_model_next_field(TipModel *model) {
 }
 
 int32_t tip_model_tip_cents(const TipModel *model) {
-  return (int32_t)(((int64_t)model->bill_cents * model->tip_pct + 50) / 100);
+  return (model->bill_cents * (int32_t)model->tip_pct + 50) / 100;
 }
 
 int32_t tip_model_total_cents(const TipModel *model) {
@@ -95,7 +95,7 @@ int32_t tip_model_total_cents(const TipModel *model) {
 }
 
 int32_t tip_model_per_person_cents(const TipModel *model) {
-  uint8_t split = model->split_count >= TIP_MIN_SPLIT ? model->split_count : 1;
+  int32_t split = model->split_count >= TIP_MIN_SPLIT ? model->split_count : 1;
   int32_t total = tip_model_total_cents(model);
-  return (int32_t)(((int64_t)total + split / 2) / split);
+  return (total + split / 2) / split;
 }

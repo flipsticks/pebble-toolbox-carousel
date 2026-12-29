@@ -144,4 +144,27 @@ assert.deepStrictEqual(customPayload.CarouselOrder, [12, 0, 13]);
 assert.strictEqual(customPayload.CustomAppLabels, 'QUIET TIME|SPOTIFY REMOTE');
 assert.deepStrictEqual(customPayload.CustomAppIcons, [7, 4]);
 
-console.log('PASS: Manifest v2 config, 12 tiles + Custom Apps, Find Phone, Watch State, migrations, payload');
+// 7. Multi-watch platform capabilities & hardware-aware config hooks
+assert.deepStrictEqual(pkg.pebble.targetPlatforms, ['emery', 'flint', 'gabbro']);
+var capEmery = pkjs.getWatchCapabilities('emery');
+assert.strictEqual(capEmery.color, true);
+assert.strictEqual(capEmery.touch, true);
+assert.strictEqual(capEmery.speaker, true);
+assert.strictEqual(capEmery.rgbBacklight, true);
+var capFlint = pkjs.getWatchCapabilities('flint');
+assert.strictEqual(capFlint.color, false);
+assert.strictEqual(capFlint.touch, false);
+assert.strictEqual(capFlint.speaker, true);
+assert.strictEqual(capFlint.rgbBacklight, false);
+var capGabbro = pkjs.getWatchCapabilities('gabbro');
+assert.strictEqual(capGabbro.shape, 'round');
+assert.strictEqual(capGabbro.color, true);
+assert.strictEqual(capGabbro.touch, true);
+assert.strictEqual(capGabbro.speaker, false);
+assert.strictEqual(capGabbro.rgbBacklight, false);
+assert.ok(html.indexOf('id="unavailCard"') !== -1, 'Unavailable submenu card present');
+assert.ok(html.indexOf('id="touchCard"') !== -1, 'Touch card gated by watchCaps.touch');
+assert.ok(html.indexOf('id="metroOutputRow"') !== -1, 'Metronome output row gated by watchCaps.speaker');
+assert.ok(html.indexOf('id="chimeRow"') !== -1, 'Speaker chime row gated by watchCaps.speaker');
+
+console.log('PASS: Manifest v2 config, 12 tiles + Custom Apps, Find Phone, Watch State, multi-watch capabilities, payload');

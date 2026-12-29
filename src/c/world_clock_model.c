@@ -65,19 +65,17 @@ void world_clock_compute(time_t utc_now, int16_t home_offset_min, int16_t city_o
                          int8_t scrub_hours, WorldClockView *out) {
   if (!out) return;
   int64_t adj_sec = (int64_t)utc_now + ((int64_t)city_offset_min + (int64_t)scrub_hours * 60) * 60;
-  // Pure integer floor division by 86400 avoids gmtime static buffer & platform TZ differences.
-  int64_t days = adj_sec / 86400;
-  int64_t sec_of_day = adj_sec % 86400;
-  if (sec_of_day < 0) {
-    sec_of_day += 86400;
-    days -= 1;
-  }
+  // Shift by exact multiples of 1 week (604800s) into [0, UINT32_MAX] so weekday mod 7 is
+  // preserved and Cortex-M4 hardware 32-bit udiv handles the math without 64-bit libgcc division.
+  while (adj_sec < 0) adj_sec += 604800LL * 52;
+  while (adj_sec > 4294967295LL) adj_sec -= 604800LL * 5200;
+  uint32_t u = (uint32_t)adj_sec;
+  uint32_t days = u / 86400u;
+  uint32_t sec_of_day = u % 86400u;
   // 1970-01-01 was Thursday (wday = 4, where 0 = SUN).
-  int64_t wday = (days + 4) % 7;
-  if (wday < 0) wday += 7;
-  out->hour24 = (uint8_t)(sec_of_day / 3600);
-  out->minute = (uint8_t)((sec_of_day % 3600) / 60);
-  out->wday = (uint8_t)wday;
+  out->hour24 = (uint8_t)(sec_of_day / 3600u);
+  out->minute = (uint8_t)((sec_of_day % 3600u) / 60u);
+  out->wday = (uint8_t)((days + 4u) % 7u);
   out->is_day = out->hour24 >= 6 && out->hour24 < 19;
   out->diff_min = (int16_t)(city_offset_min - home_offset_min);
 }

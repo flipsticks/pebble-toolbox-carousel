@@ -144,44 +144,30 @@ static const Glyph *glyph(char ch) {
   unsigned char u = (unsigned char)ch;
   return &s_letters[u < 128 ? s_glyph_lut[u] : s_space_glyph_idx];
 }
-static void bitmap(GContext *ctx, const Glyph *g, int16_t x, int16_t y, uint8_t size) {
-  // Merge contiguous horizontal set pixels per row to cut SDK fill_rect calls ~3x.
-  for (uint8_t row = 0; row < 7; ++row) {
-    uint8_t bits = g->rows[row];
-    if (!bits) continue;
-    uint8_t col = 0;
-    while (col < g->width) {
-      if (!(bits & (1 << (g->width - col - 1)))) {
-        ++col;
-        continue;
-      }
-      uint8_t start = col;
-      while (col < g->width && (bits & (1 << (g->width - col - 1)))) ++col;
-      GRect span = GRect(x + start * size, y + row * size, (col - start) * size, size);
-      if (s_clipping) grect_clip(&span, &s_clip);
-      if (span.size.w > 0 && span.size.h > 0)
-        graphics_fill_rect(ctx, span, 0, GCornerNone);
+static void draw_row_spans(GContext *ctx, uint16_t bits, uint8_t width,
+                           int16_t x, int16_t y, uint8_t scale) {
+  if (!bits) return;
+  uint8_t col = 0;
+  while (col < width) {
+    if (!(bits & (uint16_t)(1u << (width - col - 1)))) {
+      ++col;
+      continue;
     }
+    uint8_t start = col;
+    while (col < width && (bits & (uint16_t)(1u << (width - col - 1)))) ++col;
+    GRect span = GRect(x + start * scale, y, (col - start) * scale, scale);
+    if (s_clipping) grect_clip(&span, &s_clip);
+    if (span.size.w > 0 && span.size.h > 0)
+      graphics_fill_rect(ctx, span, 0, GCornerNone);
   }
 }
+static void bitmap(GContext *ctx, const Glyph *g, int16_t x, int16_t y, uint8_t size) {
+  for (uint8_t row = 0; row < 7; ++row)
+    draw_row_spans(ctx, g->rows[row], g->width, x, (int16_t)(y + row * size), size);
+}
 static void icon_bitmap(GContext *ctx, const IconGlyph *g, int16_t x, int16_t y, uint8_t scale) {
-  for (uint8_t row = 0; row < g->h; ++row) {
-    uint16_t bits = g->rows[row];
-    if (!bits) continue;
-    uint8_t col = 0;
-    while (col < g->w) {
-      if (!(bits & (uint16_t)(1u << (g->w - col - 1)))) {
-        ++col;
-        continue;
-      }
-      uint8_t start = col;
-      while (col < g->w && (bits & (uint16_t)(1u << (g->w - col - 1)))) ++col;
-      GRect span = GRect(x + start * scale, y + row * scale, (col - start) * scale, scale);
-      if (s_clipping) grect_clip(&span, &s_clip);
-      if (span.size.w > 0 && span.size.h > 0)
-        graphics_fill_rect(ctx, span, 0, GCornerNone);
-    }
-  }
+  for (uint8_t row = 0; row < g->h; ++row)
+    draw_row_spans(ctx, g->rows[row], g->w, x, (int16_t)(y + row * scale), scale);
 }
 void ui_text_align(GContext *ctx, const char *text, int16_t x, int16_t y,
                    uint8_t size, GColor color, int16_t max_width, int8_t align) {
@@ -215,11 +201,18 @@ void ui_icon(GContext *ctx, UiIcon icon, GPoint center, uint8_t size, GColor col
 void ui_time(char *buffer, size_t length, int64_t milliseconds, bool centiseconds) {
   if (!buffer || length == 0) return;
   if (milliseconds < 0) milliseconds = 0;
-  uint32_t seconds = (uint32_t)(milliseconds / 1000);
+  // Reduce durations > 49 days in whole-day chunks so Cortex-M4 uses fast 32-bit udiv.
+  uint32_t extra_sec = 0;
+  while (milliseconds > 4294967295LL) {
+    milliseconds -= 86400000LL;
+    extra_sec += 86400u;
+  }
+  uint32_t ms32 = (uint32_t)milliseconds;
+  uint32_t seconds = extra_sec + ms32 / 1000u;
   uint32_t mins = seconds / 60u;
   unsigned secs = (unsigned)(seconds % 60u);
   if (centiseconds) {
-    unsigned cs = (unsigned)((milliseconds % 1000) / 10);
+    unsigned cs = (unsigned)((ms32 % 1000u) / 10u);
     snprintf(buffer, length, "%02lu:%02u.%02u", (unsigned long)mins, secs, cs);
   } else {
     snprintf(buffer, length, "%02lu:%02u", (unsigned long)mins, secs);

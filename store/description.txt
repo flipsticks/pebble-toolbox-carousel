@@ -20,4 +20,4 @@ Running timers show their countdown in the watch launcher. Alerts can play a spe
 
 In the phone settings page you can reorder or hide tools, pick a splash colour, choose Back button behaviour, set the auto-open delay, and customise timer presets, Pomodoro/HIIT intervals, default tip %, World Clock cities and alert style. Everything runs on the watch with no account needed.
 
-Built for Pebble Time 2.
+Built for Pebble Time 2, Pebble 2 Duo, and Pebble Round 2 (features adapt automatically to each watch's hardware; only Pebble Time 2 has been tested on physical hardware).

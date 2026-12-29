@@ -828,6 +828,54 @@ function invokeLaunchCustomApp(slotIndex) {
   }
 }
 
+function getWatchPlatform() {
+  if (typeof Pebble !== 'undefined' && typeof Pebble.getActiveWatchInfo === 'function') {
+    try {
+      var info = Pebble.getActiveWatchInfo();
+      if (info && info.platform) return String(info.platform).toLowerCase();
+    } catch (_) {}
+  }
+  return 'emery';
+}
+
+function getWatchCapabilities(platformOverride) {
+  var platform = String(platformOverride || getWatchPlatform() || 'emery').toLowerCase();
+  if (platform === 'flint') {
+    return {
+      platform: 'flint',
+      model: 'Pebble 2 Duo',
+      shape: 'rect',
+      color: false,
+      touch: false,
+      speaker: true,
+      rgbBacklight: false,
+      compass: true
+    };
+  }
+  if (platform === 'gabbro') {
+    return {
+      platform: 'gabbro',
+      model: 'Pebble Round 2',
+      shape: 'round',
+      color: true,
+      touch: true,
+      speaker: false,
+      rgbBacklight: false,
+      compass: true
+    };
+  }
+  return {
+    platform: platform,
+    model: platform === 'emery' ? 'Pebble Time 2' : 'Pebble Watch',
+    shape: 'rect',
+    color: true,
+    touch: true,
+    speaker: true,
+    rgbBacklight: true,
+    compass: true
+  };
+}
+
 if (typeof Pebble !== 'undefined' && typeof Pebble.addEventListener === 'function') {
   Pebble.addEventListener('ready', function() {
     var settings = loadSettings();
@@ -862,12 +910,14 @@ if (typeof Pebble !== 'undefined' && typeof Pebble.addEventListener === 'functio
   Pebble.addEventListener('configmessage', function(event) {
     var msg = event && event.data ? event.data : {};
     var type = msg.type || '';
+    var watch = getWatchCapabilities();
 
     if (type === 'load') {
       event.respond({
         ok: true,
         settings: loadSettings(),
         status: buildStatusSnapshot(),
+        watch: watch,
         installedApps: watchAppsState,
         systemShortcuts: SYSTEM_SHORTCUTS
       });
@@ -907,6 +957,7 @@ if (typeof Pebble !== 'undefined' && typeof Pebble.addEventListener === 'functio
         ok: true,
         settings: saved,
         status: buildStatusSnapshot(),
+        watch: watch,
         installedApps: watchAppsState,
         systemShortcuts: SYSTEM_SHORTCUTS
       });
@@ -921,6 +972,7 @@ if (typeof Pebble !== 'undefined' && typeof Pebble.addEventListener === 'functio
         ok: true,
         settings: loadSettings(),
         status: buildStatusSnapshot(),
+        watch: watch,
         installedApps: watchAppsState,
         systemShortcuts: SYSTEM_SHORTCUTS
       });
@@ -934,6 +986,7 @@ if (typeof Pebble !== 'undefined' && typeof Pebble.addEventListener === 'functio
         ok: true,
         settings: fresh,
         status: buildStatusSnapshot(),
+        watch: watch,
         installedApps: watchAppsState,
         systemShortcuts: SYSTEM_SHORTCUTS
       });
@@ -954,6 +1007,7 @@ if (typeof module !== 'undefined' && module.exports) {
     defaultSettings: defaultSettings,
     sanitizeSettings: sanitizeSettings,
     settingsToWatchPayload: settingsToWatchPayload,
-    quantizePebbleColor: quantizePebbleColor
+    quantizePebbleColor: quantizePebbleColor,
+    getWatchCapabilities: getWatchCapabilities
   };
 }
