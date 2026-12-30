@@ -1157,15 +1157,15 @@ static __attribute__((noinline)) void draw_custom_icon(GContext *ctx, uint8_t ic
 #define WC_SMALL_H 28
 #define WC_GAP 4
 #elif defined(PBL_ROUND)
-#define CONTENT_X0_RAIL 20
+#define CONTENT_X0_RAIL 16
 #define CONTENT_X0_FULL 26
-#define CONTENT_Y0 16
-#define TIMER_MENU_TOP_Y 59
-#define TIMER_MENU_ROW_STEP 43
-#define TIMER_MENU_ROW_H 35
-#define WC_TOP_Y 54
-#define WC_BIG_H 86
-#define WC_SMALL_H 36
+#define CONTENT_Y0 12
+#define TIMER_MENU_TOP_Y 50
+#define TIMER_MENU_ROW_STEP 44
+#define TIMER_MENU_ROW_H 36
+#define WC_TOP_Y 46
+#define WC_BIG_H 96
+#define WC_SMALL_H 38
 #define WC_GAP 6
 #else
 #define CONTENT_X0_RAIL 0
@@ -1182,10 +1182,36 @@ static __attribute__((noinline)) void draw_custom_icon(GContext *ctx, uint8_t ic
 
 static GRect content_area(GRect bounds, bool has_rail) {
   int16_t x0 = has_rail ? CONTENT_X0_RAIL : CONTENT_X0_FULL;
-  int16_t r_pad = has_rail ? ACTION_BAR_WIDTH : CONTENT_X0_FULL;
+  int16_t r_pad = has_rail ? PBL_IF_ROUND_ELSE(44, ACTION_BAR_WIDTH) : CONTENT_X0_FULL;
   return GRect(x0, CONTENT_Y0, (int16_t)(bounds.size.w - x0 - r_pad),
                (int16_t)(bounds.size.h - CONTENT_Y0 * 2));
 }
+
+#if defined(PBL_ROUND)
+static void draw_hdr(GContext *ctx, GRect bounds, const char *text, int16_t cx, int16_t y,
+                     uint8_t size, GColor color, int16_t max_w) {
+  (void)cx; (void)y; (void)max_w;
+  ui_text_curved(ctx, text, GPoint(bounds.size.w / 2, bounds.size.h / 2), 115, 0,
+                 size < 2 ? 2 : size, color, false);
+}
+static void draw_ftr(GContext *ctx, GRect bounds, const char *text, int16_t cx, int16_t y,
+                     uint8_t size, GColor color, int16_t max_w) {
+  (void)cx; (void)y; (void)max_w;
+  ui_text_curved(ctx, text, GPoint(bounds.size.w / 2, bounds.size.h / 2), 115, 180,
+                 size, color, true);
+}
+#else
+static void draw_hdr(GContext *ctx, GRect bounds, const char *text, int16_t cx, int16_t y,
+                     uint8_t size, GColor color, int16_t max_w) {
+  (void)bounds;
+  ui_text(ctx, text, cx, y, size, color, max_w);
+}
+static void draw_ftr(GContext *ctx, GRect bounds, const char *text, int16_t cx, int16_t y,
+                     uint8_t size, GColor color, int16_t max_w) {
+  (void)bounds;
+  ui_text(ctx, text, cx, y, size, color, max_w);
+}
+#endif
 
 static GColor col_c(uint32_t hex, GColor bw) {
 #if defined(PBL_COLOR)
@@ -1218,11 +1244,9 @@ static void draw_splash_content(GContext *ctx, GRect bounds, TileId tile,
   GPoint ic = GPoint(bounds.size.w / 2 + icon_x, 62 + icon_y);
   GRect name_r = GRect(6 + name_x, 108 + name_y, bounds.size.w - 12, 32);
 #elif defined(PBL_ROUND)
-  GFont title_font = s_font_28_bold ? s_font_28_bold : fonts_get_system_font(FONT_KEY_GOTHIC_28_BOLD);
-  int16_t isx = (int16_t)((int32_t)sx * 108 / 100);
-  int16_t isy = (int16_t)((int32_t)sy * 108 / 100);
-  GPoint ic = GPoint(bounds.size.w / 2 + icon_x, 106 + icon_y);
-  GRect name_r = GRect(26 + name_x, 162 + name_y, bounds.size.w - 52, 38);
+  int16_t isx = (int16_t)((int32_t)sx * 124 / 100);
+  int16_t isy = (int16_t)((int32_t)sy * 124 / 100);
+  GPoint ic = GPoint(bounds.size.w / 2 + icon_x, 114 + icon_y);
 #else
   GFont title_font = s_font_28_bold ? s_font_28_bold : fonts_get_system_font(FONT_KEY_GOTHIC_28_BOLD);
   int16_t isx = sx, isy = sy;
@@ -1236,7 +1260,14 @@ static void draw_splash_content(GContext *ctx, GRect bounds, TileId tile,
   } else {
     draw_splash_icon(ctx, tile, ic, isx, isy, ink, anim_t);
   }
+#if defined(PBL_ROUND)
+  const char *nm = tile_name(tile);
+  uint8_t c_sz = (strlen(nm) <= 9) ? 3 : 2;
+  ui_text_curved(ctx, nm, GPoint(bounds.size.w / 2 + name_x, bounds.size.h / 2 + name_y),
+                 105, 180, c_sz, ink, true);
+#else
   draw_text(ctx, tile_name(tile), title_font, name_r, GTextAlignmentCenter, ink);
+#endif
 }
 
 static bool is_perm_status(const char *s) {
@@ -1326,19 +1357,43 @@ static void fill(GContext *ctx, GRect rect, GColor color, uint8_t radius) {
 
 static __attribute__((noinline)) void utility_rail(GContext *ctx, GRect bounds, UiIcon up,
                                                    UiIcon select, UiIcon down, bool divider) {
+  int64_t now = stopwatch_now_ms();
+  UiIcon icons[] = {up, select, down};
+#if defined(PBL_ROUND)
+  graphics_context_set_fill_color(ctx, GColorBlack);
+  graphics_fill_radial(ctx, bounds, GOvalScaleModeFitCircle, 30,
+                       DEG_TO_TRIGANGLE(46), DEG_TO_TRIGANGLE(134));
+  if (divider) {
+    graphics_context_set_fill_color(ctx, GColorDarkGray);
+    graphics_fill_radial(ctx, grect_inset(bounds, GEdgeInsets(30)), GOvalScaleModeFitCircle, 1,
+                         DEG_TO_TRIGANGLE(46), DEG_TO_TRIGANGLE(134));
+  }
+  static const int16_t k_degs[3] = {64, 90, 116};
+  int16_t rcx = bounds.size.w / 2, rcy = bounds.size.h / 2;
+  for (uint8_t i = 0; i < 3; ++i) {
+    bool held = (s_rail_held_mask & (uint8_t)(1u << i)) != 0;
+    uint16_t elapsed = FLIP_RAIL_RELEASE_MS;
+    if (!held && s_rail_release_ms[i] > 0 && now >= s_rail_release_ms[i]) {
+      int64_t d = now - s_rail_release_ms[i];
+      elapsed = d >= FLIP_RAIL_RELEASE_MS ? FLIP_RAIL_RELEASE_MS : (uint16_t)d;
+    }
+    int16_t nudge = flip_rail_nudge_x(held, elapsed);
+    int32_t ang = DEG_TO_TRIGANGLE(k_degs[i]);
+    int16_t ix = (int16_t)(rcx + (int32_t)114 * sin_lookup(ang) / TRIG_MAX_RATIO + nudge);
+    int16_t iy = (int16_t)(rcy - (int32_t)114 * cos_lookup(ang) / TRIG_MAX_RATIO);
+    ui_icon(ctx, icons[i], GPoint(ix, iy), 18, GColorWhite);
+  }
+#else
   int16_t x = bounds.size.w - ACTION_BAR_WIDTH;
   fill(ctx, GRect(x, 0, ACTION_BAR_WIDTH, bounds.size.h), GColorBlack, 0);
   if (divider) fill(ctx, GRect(x, 0, 1, bounds.size.h), col_gray(GColorDarkGray, GColorWhite), 0);
-  int16_t margin = PBL_IF_ROUND_ELSE(62, bounds.size.h >= 200 ? 45 : 24);
+  int16_t margin = bounds.size.h >= 200 ? 45 : 24;
   const int16_t y[] = {
     (int16_t)(margin + 9),
     (int16_t)(bounds.size.h / 2),
     (int16_t)(bounds.size.h - margin - 9),
   };
-  // On round Gabbro (ACTION_BAR_WIDTH=40), shift icons slightly inward so top/bottom clear the bezel.
-  int16_t cx = PBL_IF_ROUND_ELSE((int16_t)(x + 13), (int16_t)(x + 1 + ACTION_BAR_WIDTH / 2));
-  int64_t now = stopwatch_now_ms();
-  UiIcon icons[] = {up, select, down};
+  int16_t cx = (int16_t)(x + 1 + ACTION_BAR_WIDTH / 2);
   for (uint8_t i = 0; i < 3; ++i) {
     bool held = (s_rail_held_mask & (uint8_t)(1u << i)) != 0;
     uint16_t elapsed = FLIP_RAIL_RELEASE_MS;
@@ -1349,6 +1404,7 @@ static __attribute__((noinline)) void utility_rail(GContext *ctx, GRect bounds, 
     int16_t nudge = flip_rail_nudge_x(held, elapsed);
     ui_icon(ctx, icons[i], GPoint(cx + nudge, y[i]), 18, GColorWhite);
   }
+#endif
 }
 
 // Shared circular progress dial used by Timer, Pomodoro, and Interval (cuts duplication & scales cleanly).
@@ -1360,7 +1416,7 @@ static __attribute__((noinline)) void draw_radial_dial(GContext *ctx, GPoint cen
   graphics_context_set_fill_color(ctx, GColorWhite);
   graphics_fill_circle(ctx, center, (uint16_t)r);
   char value[24];
-  int16_t max_w = (int16_t)(r * 2 - (IS_COMPACT ? 14 : 10));
+  int16_t max_w = (int16_t)(r * 2 - (IS_COMPACT ? 14 : 14));
   if (is_done) {
     ui_icon(ctx, UI_CHECK, GPoint(center.x, (int16_t)(center.y - r / 4)), IS_COMPACT ? 28 : 36, GColorBlack);
     ui_text(ctx, "DONE", center.x, (int16_t)(center.y + r / 3), IS_COMPACT ? 2 : 3, GColorBlack, max_w);
@@ -1380,10 +1436,11 @@ static __attribute__((noinline)) void draw_radial_dial(GContext *ctx, GPoint cen
                          GOvalScaleModeFitCircle, ring_w, 0, angle);
   }
   ui_time(value, sizeof(value), (int64_t)remaining * 1000, false);
-  uint8_t t_size = IS_COMPACT ? 3 : 4;
-  ui_text(ctx, value, center.x, (int16_t)(center.y - (IS_COMPACT ? 11 : 14)), t_size, GColorBlack, max_w);
+  uint8_t t_size = IS_COMPACT ? 3 : (r >= 76 ? 5 : 4);
+  int16_t ty = (int16_t)(center.y - (t_size == 5 ? 18 : IS_COMPACT ? 11 : 14));
+  ui_text(ctx, value, center.x, ty, t_size, GColorBlack, max_w);
   if (sub_text && sub_text[0]) {
-    ui_text(ctx, sub_text, center.x, (int16_t)(center.y + (IS_COMPACT ? 15 : 23)),
+    ui_text(ctx, sub_text, center.x, (int16_t)(center.y + (IS_COMPACT ? 15 : 24)),
             sub_size, sub_color, max_w);
   }
 }
@@ -1392,7 +1449,7 @@ static __attribute__((noinline)) void draw_timer_menu(GContext *ctx, GRect bound
   GRect area = content_area(bounds, false);
   int16_t cx = (int16_t)(area.origin.x + area.size.w / 2);
   fill(ctx, bounds, GColorWhite, 0);
-  ui_text(ctx, "TIMER", cx, (int16_t)(area.origin.y + (IS_COMPACT ? 8 : 16)), 2, GColorBlack, area.size.w - 16);
+  draw_hdr(ctx, bounds, "TIMER", cx, (int16_t)(area.origin.y + (IS_COMPACT ? 8 : 16)), 2, GColorBlack, area.size.w - 16);
   for (uint8_t i = 0; i < 4; ++i) {
     int16_t y = (int16_t)(TIMER_MENU_TOP_Y + i * TIMER_MENU_ROW_STEP +
                           (i == s_menu_row && s_feedback == FEEDBACK_MENU ? s_feedback_y : 0));
@@ -1416,7 +1473,7 @@ static __attribute__((noinline)) void draw_custom(GContext *ctx, GRect bounds, S
   int16_t box_y = (int16_t)(area.origin.y + (IS_COMPACT ? 40 : 64));
   int16_t box_h = IS_COMPACT ? 76 : 90;
   fill(ctx, bounds, GColorWhite, 0);
-  ui_text(ctx, "CUSTOM", cx, (int16_t)(area.origin.y + (IS_COMPACT ? 8 : 16)), 2, GColorBlack, area.size.w - 16);
+  draw_hdr(ctx, bounds, "CUSTOM", cx, (int16_t)(area.origin.y + (IS_COMPACT ? 8 : 16)), 2, GColorBlack, area.size.w - 16);
   for (uint8_t i = 0; i < 2; ++i) {
     bool active = (screen == SCREEN_TIMER_CUSTOM_MIN) == (i == 0);
     int16_t x = (int16_t)(area.origin.x + pad + i * (field_w + pad) +
@@ -1456,11 +1513,12 @@ static __attribute__((noinline)) void timer_face(GContext *ctx, GRect bounds, bo
   int16_t cx = (int16_t)(area.origin.x + area.size.w / 2);
   GColor fg = col_c(0x000000, GColorWhite);
   fill(ctx, bounds, timer_color(), 0);
-  ui_text(ctx, "TIMER", cx, (int16_t)(area.origin.y + (IS_COMPACT ? 8 : 16)), 2, fg, area.size.w - 16);
+  draw_hdr(ctx, bounds, "TIMER", cx, (int16_t)(area.origin.y + (IS_COMPACT ? 8 : 16)), 2, fg, area.size.w - 16);
   int32_t remaining = done ? 0 : timer_model_remaining(&s_timer, time(NULL));
   if (!done) s_last_timer_sec = remaining;
-  int16_t r = IS_COMPACT ? 46 : 68;
-  GPoint center = GPoint(cx, (int16_t)(area.origin.y + (IS_COMPACT ? 84 : 118)));
+  int16_t r = PBL_IF_ROUND_ELSE(78, IS_COMPACT ? 46 : 68);
+  GPoint center = GPoint(PBL_IF_ROUND_ELSE((int16_t)(done ? 130 : 115), cx),
+                         PBL_IF_ROUND_ELSE(130, (int16_t)(area.origin.y + (IS_COMPACT ? 84 : 118))));
   draw_radial_dial(ctx, center, r, IS_COMPACT ? 5 : 7, remaining, s_timer.duration_sec, done,
                    (!done && s_timer.state == TIMER_PAUSED) ? "PAUSED" : NULL, 2, GColorBlack);
   if (!done) {
@@ -1474,7 +1532,7 @@ static __attribute__((noinline)) void timer_face(GContext *ctx, GRect bounds, bo
   } else {
     char value[24];
     ui_time(value, sizeof(value), (int64_t)s_timer.duration_sec * 1000, false);
-    ui_text(ctx, value, cx, foot_y, 2, fg, area.size.w - 16);
+    draw_ftr(ctx, bounds, value, cx, foot_y, 2, fg, area.size.w - 16);
   }
 }
 static void draw_timer_live(GContext *ctx, GRect bounds) { timer_face(ctx, bounds, false); }
@@ -1618,30 +1676,30 @@ static void stopwatch_time(GContext *ctx, int64_t ms, int16_t cx, int16_t y,
 static __attribute__((noinline)) void draw_stopwatch(GContext *ctx, GRect bounds, ScreenId screen) {
   GRect area = content_area(bounds, true);
   int16_t x0 = area.origin.x, y0 = area.origin.y, w = area.size.w, cx = (int16_t)(x0 + w / 2);
-  int16_t full_w = bounds.size.w - ACTION_BAR_WIDTH;
+  int16_t full_w = PBL_IF_ROUND_ELSE(bounds.size.w, bounds.size.w - ACTION_BAR_WIDTH);
   int64_t elapsed = stopwatch_model_elapsed(&s_stopwatch, stopwatch_now_ms());
   char value[32];
   if (screen == SCREEN_STOPWATCH_REVIEW) {
     fill(ctx, bounds, stopwatch_color(), 0);
-    ui_text(ctx, "LAPS", cx, (int16_t)(y0 + (IS_COMPACT ? 8 : 15)), 2, GColorWhite, w - 12);
+    draw_hdr(ctx, bounds, "LAPS", cx, (int16_t)(y0 + (IS_COMPACT ? 8 : 15)), 2, GColorWhite, w - 12);
     uint8_t i = s_lap_scroll < s_stopwatch.lap_count ? s_lap_scroll : 0;
     int64_t ms = s_stopwatch.laps[i];
     int16_t dy = s_feedback == FEEDBACK_REVIEW ? s_feedback_y : 0;
-    int16_t cy = (int16_t)(y0 + (IS_COMPACT ? 30 : 43) + dy);
-    int16_t ch = IS_COMPACT ? 104 : 130;
-    fill(ctx, GRect(x0 + 8, cy, w - 16, ch), GColorWhite, 5);
+    int16_t cy = (int16_t)(y0 + (PBL_IF_ROUND_ELSE(44, IS_COMPACT ? 30 : 43)) + dy);
+    int16_t ch = PBL_IF_ROUND_ELSE(144, IS_COMPACT ? 104 : 130);
+    fill(ctx, GRect(x0 + 8, cy, w - 16, ch), GColorWhite, PBL_IF_ROUND_ELSE(10, 5));
     snprintf(value, sizeof(value), "LAP %02u", i + 1);
-    ui_text(ctx, value, cx, (int16_t)(cy + (IS_COMPACT ? 10 : 14)), 2, GColorBlack, w - 24);
-    stopwatch_time(ctx, ms, cx, (int16_t)(cy + (IS_COMPACT ? 34 : 49)), IS_COMPACT ? 3 : 4, GColorBlack, w - 24);
-    if (ms == best_lap()) ui_text(ctx, "BEST", cx, (int16_t)(cy + ch - 22), 2, stopwatch_color(), w - 24);
+    ui_text(ctx, value, cx, (int16_t)(cy + (IS_COMPACT ? 10 : 16)), 2, GColorBlack, w - 24);
+    stopwatch_time(ctx, ms, cx, (int16_t)(cy + (IS_COMPACT ? 34 : 52)), PBL_IF_ROUND_ELSE(5, IS_COMPACT ? 3 : 4), GColorBlack, w - 24);
+    if (ms == best_lap()) ui_text(ctx, "BEST", cx, (int16_t)(cy + ch - 24), 2, stopwatch_color(), w - 24);
     snprintf(value, sizeof(value), "%u / %u", i + 1, s_stopwatch.lap_count);
-    ui_text(ctx, value, cx, (int16_t)(y0 + area.size.h - (IS_COMPACT ? 22 : 35)), 2, GColorWhite, w - 12);
+    draw_ftr(ctx, bounds, value, cx, (int16_t)(y0 + area.size.h - (IS_COMPACT ? 22 : 35)), 2, GColorWhite, w - 12);
   } else if (screen == SCREEN_STOPWATCH_SUMMARY) {
     fill(ctx, bounds, GColorWhite, 0);
-    int16_t hdr_h = (int16_t)(y0 + (IS_COMPACT ? 28 : 39));
+    int16_t hdr_h = (int16_t)(PBL_IF_ROUND_ELSE(44, y0 + (IS_COMPACT ? 28 : 39)));
     fill(ctx, GRect(0, 0, full_w, hdr_h), stopwatch_color(), 0);
-    ui_text(ctx, "SESSION", cx, (int16_t)(y0 + (IS_COMPACT ? 8 : 13)), 2, GColorWhite, w - 12);
-    stopwatch_time(ctx, elapsed, cx, (int16_t)(hdr_h + (IS_COMPACT ? 10 : 16)), IS_COMPACT ? 3 : 4, GColorBlack, w - 12);
+    draw_hdr(ctx, bounds, "SESSION", cx, (int16_t)(y0 + (IS_COMPACT ? 8 : 13)), 2, GColorWhite, w - 12);
+    stopwatch_time(ctx, elapsed, cx, (int16_t)(hdr_h + (IS_COMPACT ? 10 : 14)), PBL_IF_ROUND_ELSE(5, IS_COMPACT ? 3 : 4), GColorBlack, w - 12);
     int16_t lap_y = (int16_t)(y0 + (IS_COMPACT ? 86 : 122));
     ui_text_align(ctx, "LAPS", x0 + (IS_COMPACT ? 8 : 15), lap_y, 2, GColorBlack, w - 20, -1);
     snprintf(value, sizeof(value), "%02u", s_stopwatch.lap_count);
@@ -1653,14 +1711,15 @@ static __attribute__((noinline)) void draw_stopwatch(GContext *ctx, GRect bounds
     ui_text(ctx, value, cx, (int16_t)(lap_y + (IS_COMPACT ? 50 : 71)), 2, stopwatch_color(), w - 12);
   } else {
     fill(ctx, bounds, GColorWhite, 0);
-    int16_t hdr_h = (int16_t)(y0 + (IS_COMPACT ? 66 : 96));
+    int16_t hdr_h = (int16_t)(PBL_IF_ROUND_ELSE(120, y0 + (IS_COMPACT ? 66 : 96)));
     fill(ctx, GRect(0, 0, full_w, hdr_h), stopwatch_color(), 0);
     if (!s_stopwatch.running && (elapsed > 0 || s_stopwatch.lap_count > 0)) snprintf(value, sizeof(value), "PAUSED");
     else if (s_stopwatch.lap_count == STOPWATCH_MAX_LAPS) snprintf(value, sizeof(value), "CURRENT");
     else snprintf(value, sizeof(value), "LAP %02u", s_stopwatch.lap_count + 1);
-    ui_text(ctx, value, cx, (int16_t)(y0 + (IS_COMPACT ? 6 : 12)), 2, GColorWhite, w - 12);
+    draw_hdr(ctx, bounds, value, cx, (int16_t)(y0 + (IS_COMPACT ? 6 : 12)), 2, GColorWhite, w - 12);
     int64_t current = elapsed > s_stopwatch.current_lap_start_ms ? elapsed - s_stopwatch.current_lap_start_ms : 0;
-    stopwatch_time(ctx, current, cx, (int16_t)(y0 + (IS_COMPACT ? 24 : 39)), IS_COMPACT ? 3 : 4, GColorWhite, w - 12);
+    stopwatch_time(ctx, current, cx, (int16_t)(PBL_IF_ROUND_ELSE(50, y0 + (IS_COMPACT ? 24 : 39))),
+                   PBL_IF_ROUND_ELSE(5, IS_COMPACT ? 3 : 4), GColorWhite, w - 12);
     bool inserting = s_feedback == FEEDBACK_LAP;
     uint8_t max_vis = IS_COMPACT ? 2 : 3;
     uint8_t visible = inserting ? (uint8_t)(max_vis + 1) : max_vis;
@@ -1708,8 +1767,8 @@ static __attribute__((noinline)) void draw_stopwatch(GContext *ctx, GRect bounds
     ui_clip_clear();
     fill(ctx, GRect(0, foot_y, full_w, bounds.size.h - foot_y), GColorBlack, 0);
     char total[32]; ui_time(total, sizeof(total), elapsed, false);
-    snprintf(value, sizeof(value), "T %.28s", total);
-    ui_text(ctx, value, cx, (int16_t)(foot_y + (IS_COMPACT ? 5 : 7)), 2, GColorWhite, w - 12);
+    snprintf(value, sizeof(value), PBL_IF_ROUND_ELSE("TOTAL %.20s", "T %.28s"), total);
+    draw_ftr(ctx, bounds, value, cx, (int16_t)(foot_y + (IS_COMPACT ? 5 : 7)), 2, GColorWhite, w - 12);
   }
   stopwatch_rail(ctx, bounds, screen);
 }
@@ -1717,29 +1776,31 @@ static __attribute__((noinline)) void draw_stopwatch(GContext *ctx, GRect bounds
 static __attribute__((noinline)) void draw_tally(GContext *ctx, GRect bounds) {
   GRect area = content_area(bounds, true);
   int16_t x0 = area.origin.x, y0 = area.origin.y, w = area.size.w, cx = (int16_t)(x0 + w / 2);
-  int16_t full_w = bounds.size.w - ACTION_BAR_WIDTH;
+  int16_t full_w = PBL_IF_ROUND_ELSE(bounds.size.w, bounds.size.w - ACTION_BAR_WIDTH);
   GColor amber = col_c(0xFFAA00, GColorBlack);
   fill(ctx, bounds, GColorWhite, 0);
-  int16_t hdr_h = (int16_t)(y0 + (IS_COMPACT ? 32 : 44));
+  int16_t hdr_h = (int16_t)(PBL_IF_ROUND_ELSE(44, y0 + (IS_COMPACT ? 32 : 44)));
   fill(ctx, GRect(0, 0, full_w, hdr_h), amber, 0);
   char value[24];
   snprintf(value, sizeof(value), "TALLY %u", (unsigned)(s_tally.active + 1));
-  ui_text(ctx, value, cx, (int16_t)(y0 + (IS_COMPACT ? 9 : 15)), 2, col_c(0x000000, GColorWhite), w - 12);
+  draw_hdr(ctx, bounds, value, cx, (int16_t)(y0 + (IS_COMPACT ? 9 : 15)), 2, col_c(0x000000, GColorWhite), w - 12);
   int16_t dx = s_feedback == FEEDBACK_FIELD_SWITCH ? s_feedback_y * 2 : 0;
   int16_t dy = s_feedback == FEEDBACK_FIELD ? s_feedback_y : 0;
   snprintf(value, sizeof(value), "%ld", (long)s_tally.counts[s_tally.active]);
-  ui_text(ctx, value, cx + dx, (int16_t)(y0 + (IS_COMPACT ? 56 : 84) + dy), IS_COMPACT ? 5 : 6, GColorBlack, w - 12);
+  ui_text(ctx, value, cx + dx, (int16_t)(PBL_IF_ROUND_ELSE(94, y0 + (IS_COMPACT ? 56 : 84)) + dy),
+          PBL_IF_ROUND_ELSE(7, IS_COMPACT ? 5 : 6), GColorBlack, w - 12);
   int32_t total = tally_model_total(&s_tally);
   if (total != s_tally.counts[s_tally.active]) {
     snprintf(value, sizeof(value), "ALL %ld", (long)total);
-    ui_text(ctx, value, cx, (int16_t)(y0 + (IS_COMPACT ? 120 : 166)), 2, col_gray(GColorDarkGray, GColorBlack), w - 12);
+    ui_text(ctx, value, cx, (int16_t)(PBL_IF_ROUND_ELSE(178, y0 + (IS_COMPACT ? 120 : 166))),
+            2, col_gray(GColorDarkGray, GColorBlack), w - 12);
   }
-  int16_t dot_y = (int16_t)(y0 + area.size.h - (IS_COMPACT ? 18 : 30));
+  int16_t dot_y = (int16_t)(PBL_IF_ROUND_ELSE(216, y0 + area.size.h - (IS_COMPACT ? 18 : 30)));
   for (uint8_t i = 0; i < TALLY_SLOT_COUNT; ++i) {
     bool active = i == s_tally.active;
-    GPoint pt = GPoint(cx + (i - 1) * 14, dot_y);
+    GPoint pt = GPoint(cx + (i - 1) * 16, dot_y);
     graphics_context_set_fill_color(ctx, active ? amber : col_gray(GColorLightGray, GColorWhite));
-    graphics_fill_circle(ctx, pt, active ? 4 : 3);
+    graphics_fill_circle(ctx, pt, active ? 5 : 3);
     if (!active && !PBL_IF_COLOR_ELSE(true, false)) {
       graphics_context_set_stroke_color(ctx, GColorBlack);
       graphics_context_set_stroke_width(ctx, 1);
@@ -1761,24 +1822,26 @@ static __attribute__((noinline)) void draw_pomodoro(GContext *ctx, GRect bounds)
   GColor accent = is_break ? col_c(0x00AA55, GColorBlack) : col_c(0xFF0055, GColorBlack);
   fill(ctx, bounds, accent, 0);
   const char *label = is_break ? (s_pomo.is_long_break ? "LONG" : "BREAK") : "FOCUS";
-  ui_text(ctx, label, cx, (int16_t)(y0 + (IS_COMPACT ? 6 : 14)), 2, GColorWhite, w - 12);
+  draw_hdr(ctx, bounds, label, cx, (int16_t)(y0 + (IS_COMPACT ? 6 : 14)), 2, GColorWhite, w - 12);
   int32_t remaining = is_done ? 0 : pomodoro_model_remaining(&s_pomo, time(NULL));
   if (!is_done) s_last_pomo_sec = remaining;
-  draw_radial_dial(ctx, GPoint(cx, (int16_t)(y0 + (IS_COMPACT ? 78 : 112))),
-                   IS_COMPACT ? 46 : 62, IS_COMPACT ? 4 : 7, remaining, s_pomo.duration_sec,
+  int16_t dcx = PBL_IF_ROUND_ELSE(115, cx);
+  int16_t dcy = PBL_IF_ROUND_ELSE(122, (int16_t)(y0 + (IS_COMPACT ? 78 : 112)));
+  draw_radial_dial(ctx, GPoint(dcx, dcy), PBL_IF_ROUND_ELSE(74, IS_COMPACT ? 46 : 62),
+                   IS_COMPACT ? 4 : 7, remaining, s_pomo.duration_sec,
                    is_done, is_paused ? "PAUSED" : NULL, 2, GColorBlack);
   char value[24];
-  int16_t dot_y = (int16_t)(y0 + area.size.h - (IS_COMPACT ? 32 : 39));
+  int16_t dot_y = (int16_t)(PBL_IF_ROUND_ELSE(212, y0 + area.size.h - (IS_COMPACT ? 32 : 39)));
   int16_t lbl_y = (int16_t)(y0 + area.size.h - (IS_COMPACT ? 18 : 25));
   if (pomodoro_model_alarm_error()[0] && !is_done) {
     draw_text(ctx, pomodoro_model_alarm_error(), s_font_14_bold,
               GRect(area.origin.x + 3, dot_y, w - 6, 26), GTextAlignmentCenter, GColorWhite);
   } else {
     uint8_t total_r = s_pomo.total_rounds ? s_pomo.total_rounds : 4;
-    int16_t start_x = (int16_t)(cx - (total_r - 1) * 12 / 2);
+    int16_t start_x = (int16_t)(dcx - (total_r - 1) * 14 / 2);
     for (uint8_t i = 0; i < total_r; ++i) {
       bool reached = (i + 1) <= s_pomo.round;
-      GPoint pt = GPoint(start_x + i * 12, dot_y);
+      GPoint pt = GPoint(start_x + i * 14, dot_y);
       graphics_context_set_fill_color(ctx, reached ? GColorWhite : col_gray(GColorDarkGray, GColorBlack));
       graphics_fill_circle(ctx, pt, reached ? 4 : 3);
       if (!reached && !PBL_IF_COLOR_ELSE(true, false)) {
@@ -1788,7 +1851,7 @@ static __attribute__((noinline)) void draw_pomodoro(GContext *ctx, GRect bounds)
       }
     }
     snprintf(value, sizeof(value), "R%u/%u", (unsigned)s_pomo.round, (unsigned)total_r);
-    ui_text(ctx, value, cx, lbl_y, 2, GColorWhite, w - 12);
+    draw_ftr(ctx, bounds, value, cx, lbl_y, 2, GColorWhite, w - 12);
   }
   UiIcon up = (is_running || is_paused) ? UI_NEXT : UI_NONE;
   UiIcon sel = is_running ? UI_PAUSE : UI_PLAY;
@@ -1822,43 +1885,44 @@ static void draw_die_pips(GContext *ctx, GRect box, uint8_t value, uint8_t pip_r
 
 static __attribute__((noinline)) void draw_dice(GContext *ctx, GRect bounds) {
   GRect area = content_area(bounds, true);
-  int16_t x0 = area.origin.x, y0 = area.origin.y, w = area.size.w, cx = (int16_t)(x0 + w / 2);
+  int16_t x0 = area.origin.x, y0 = area.origin.y, w = area.size.w;
+  int16_t cx = PBL_IF_ROUND_ELSE(117, (int16_t)(x0 + w / 2));
   GColor purple = col_c(0xAA55FF, GColorBlack);
   fill(ctx, bounds, purple, 0);
-  ui_text(ctx, dice_model_mode_name((DiceMode)s_dice.mode), cx, (int16_t)(y0 + (IS_COMPACT ? 8 : 16)),
-          2, GColorWhite, w - 12);
+  draw_hdr(ctx, bounds, dice_model_mode_name((DiceMode)s_dice.mode), cx,
+           (int16_t)(y0 + (IS_COMPACT ? 8 : 16)), 2, GColorWhite, w - 12);
   bool rolling = s_feedback == FEEDBACK_DICE;
   uint8_t v1 = rolling ? s_dice_anim_v1 : s_dice.value1;
   uint8_t v2 = rolling ? s_dice_anim_v2 : s_dice.value2;
   int16_t dy = rolling ? s_feedback_y : 0;
-  int16_t cy = (int16_t)(y0 + (IS_COMPACT ? 84 : 114) + dy);
+  int16_t cy = (int16_t)(PBL_IF_ROUND_ELSE(130, y0 + (IS_COMPACT ? 84 : 114)) + dy);
   int16_t foot_y = (int16_t)(y0 + area.size.h - (IS_COMPACT ? 22 : 34));
   char value[20];
   if (s_dice.mode == DICE_COIN) {
-    int16_t cr = IS_COMPACT ? 38 : 56;
+    int16_t cr = PBL_IF_ROUND_ELSE(66, IS_COMPACT ? 38 : 56);
     graphics_context_set_fill_color(ctx, GColorWhite);
     graphics_fill_circle(ctx, GPoint(cx, cy), (uint16_t)cr);
     graphics_context_set_stroke_color(ctx, GColorBlack);
     graphics_context_set_stroke_width(ctx, 2);
     graphics_draw_circle(ctx, GPoint(cx, cy), (uint16_t)(cr - 6));
     ui_text(ctx, v1 ? "H" : "T", cx, (int16_t)(cy - (IS_COMPACT ? 13 : 17)), IS_COMPACT ? 4 : 5, GColorBlack, cr * 2 - 12);
-    if (!rolling) ui_text(ctx, v1 ? "HEADS" : "TAILS", cx, foot_y, 2, GColorWhite, w - 12);
+    if (!rolling) draw_ftr(ctx, bounds, v1 ? "HEADS" : "TAILS", cx, foot_y, 2, GColorWhite, w - 12);
   } else if (s_dice.mode == DICE_D6) {
-    int16_t sz = IS_COMPACT ? 74 : 100;
-    draw_die_pips(ctx, GRect(cx - sz / 2, cy - sz / 2, sz, sz), v1, IS_COMPACT ? 6 : 8);
+    int16_t sz = PBL_IF_ROUND_ELSE(118, IS_COMPACT ? 74 : 100);
+    draw_die_pips(ctx, GRect(cx - sz / 2, cy - sz / 2, sz, sz), v1, PBL_IF_ROUND_ELSE(10, IS_COMPACT ? 6 : 8));
     if (!rolling) {
       snprintf(value, sizeof(value), "%u", (unsigned)v1);
-      ui_text(ctx, value, cx, foot_y, 2, GColorWhite, w - 12);
+      draw_ftr(ctx, bounds, value, cx, foot_y, 2, GColorWhite, w - 12);
     }
   } else if (s_dice.mode == DICE_2D6) {
-    int16_t sz = IS_COMPACT ? 48 : 68;
+    int16_t sz = PBL_IF_ROUND_ELSE(74, IS_COMPACT ? 48 : 68);
     int16_t gap = IS_COMPACT ? 6 : 8;
     int16_t lx = (int16_t)(cx - sz - gap / 2);
     draw_die_pips(ctx, GRect(lx, cy - sz / 2, sz, sz), v1, IS_COMPACT ? 4 : 6);
     draw_die_pips(ctx, GRect(lx + sz + gap, cy - sz / 2, sz, sz), v2, IS_COMPACT ? 4 : 6);
     if (!rolling) {
       snprintf(value, sizeof(value), "TOTAL %u", (unsigned)(v1 + v2));
-      ui_text(ctx, value, cx, foot_y, 2, GColorWhite, w - 12);
+      draw_ftr(ctx, bounds, value, cx, foot_y, 2, GColorWhite, w - 12);
     }
   } else if (s_dice.mode == DICE_D4) {
     if (s_d4_path) {
@@ -1921,8 +1985,8 @@ static __attribute__((noinline)) void draw_dice(GContext *ctx, GRect bounds) {
     snprintf(value, sizeof(value), "%u", (unsigned)v1);
     ui_text(ctx, value, cx, (int16_t)(cy - (IS_COMPACT ? 10 : 14)), IS_COMPACT ? 3 : 4, GColorBlack, 56);
     if (!rolling && s_dice.mode == DICE_D20) {
-      if (v1 == 20) ui_text(ctx, "CRIT!", cx, foot_y, 2, GColorWhite, w - 12);
-      else if (v1 == 1) ui_text(ctx, "FUMBLE", cx, foot_y, 2, GColorWhite, w - 12);
+      if (v1 == 20) draw_ftr(ctx, bounds, "CRIT!", cx, foot_y, 2, GColorWhite, w - 12);
+      else if (v1 == 1) draw_ftr(ctx, bounds, "FUMBLE", cx, foot_y, 2, GColorWhite, w - 12);
     }
   }
   utility_rail(ctx, bounds, UI_UP, UI_DIE, UI_DOWN, false);
@@ -1930,9 +1994,10 @@ static __attribute__((noinline)) void draw_dice(GContext *ctx, GRect bounds) {
 
 static __attribute__((noinline)) void draw_compass(GContext *ctx, GRect bounds) {
   GRect area = content_area(bounds, true);
-  int16_t y0 = area.origin.y, w = area.size.w, cx = (int16_t)(area.origin.x + w / 2);
-  int16_t cy = (int16_t)(y0 + (IS_COMPACT ? 84 : 114));
-  int16_t rad = IS_COMPACT ? 42 : 62;
+  int16_t y0 = area.origin.y, w = area.size.w;
+  int16_t cx = PBL_IF_ROUND_ELSE(117, (int16_t)(area.origin.x + w / 2));
+  int16_t cy = PBL_IF_ROUND_ELSE(130, (int16_t)(y0 + (IS_COMPACT ? 84 : 114)));
+  int16_t rad = PBL_IF_ROUND_ELSE(74, IS_COMPACT ? 42 : 62);
   GColor cyan = col_c(0x00AAFF, GColorWhite);
   GColor amber = col_c(0xFFAA00, GColorWhite);
   GColor coral = col_c(0xFF5555, GColorWhite);
@@ -1940,13 +2005,13 @@ static __attribute__((noinline)) void draw_compass(GContext *ctx, GRect bounds) 
   char value[20];
   int16_t hdr_y = (int16_t)(y0 + (IS_COMPACT ? 8 : 14));
   if (s_compass_data.compass_status == CompassStatusUnavailable) {
-    ui_text(ctx, "NO SENSOR", cx, hdr_y, 2, coral, w - 10);
+    draw_hdr(ctx, bounds, "NO SENSOR", cx, hdr_y, 2, coral, w - 10);
   } else if (s_compass_data.compass_status == CompassStatusDataInvalid) {
-    ui_text(ctx, "CALIBRATE", cx, hdr_y, 2, amber, w - 10);
+    draw_hdr(ctx, bounds, "CALIBRATE", cx, hdr_y, 2, amber, w - 10);
   } else {
     int deg = compass_clockwise_degrees(s_compass_data.magnetic_heading, TRIG_MAX_ANGLE);
     snprintf(value, sizeof(value), "%s %03d", compass_cardinal_label(deg), deg);
-    ui_text(ctx, value, cx, hdr_y, 2, GColorWhite, w - 10);
+    draw_hdr(ctx, bounds, value, cx, hdr_y, 2, GColorWhite, w - 10);
   }
   graphics_context_set_stroke_color(ctx, GColorWhite);
   graphics_context_set_stroke_width(ctx, 2);
@@ -1965,7 +2030,8 @@ static __attribute__((noinline)) void draw_compass(GContext *ctx, GRect bounds) 
       s_compass_data.compass_status != CompassStatusDataInvalid) {
     int32_t h = s_compass_data.magnetic_heading;
     int32_t sh = sin_lookup(h), ch = cos_lookup(h);
-    int16_t n_len = IS_COMPACT ? 32 : 48, s_len = IS_COMPACT ? 22 : 34;
+    int16_t n_len = PBL_IF_ROUND_ELSE(58, IS_COMPACT ? 32 : 48);
+    int16_t s_len = PBL_IF_ROUND_ELSE(40, IS_COMPACT ? 22 : 34);
     GPoint north = GPoint(cx + n_len * sh / TRIG_MAX_RATIO, cy - n_len * ch / TRIG_MAX_RATIO);
     GPoint south = GPoint(cx - s_len * sh / TRIG_MAX_RATIO, cy + s_len * ch / TRIG_MAX_RATIO);
     graphics_context_set_stroke_color(ctx, GColorWhite);
@@ -1988,13 +2054,13 @@ static __attribute__((noinline)) void draw_compass(GContext *ctx, GRect bounds) 
     graphics_fill_circle(ctx, marker, 5);
     int lock_deg = (int)((int32_t)s_compass_lock_cw_trig * 360 / TRIG_MAX_ANGLE) % 360;
     snprintf(value, sizeof(value), "LOCK %03d", lock_deg);
-    ui_text(ctx, value, cx, foot_y, 2, cyan, w - 10);
+    draw_ftr(ctx, bounds, value, cx, foot_y, 2, cyan, w - 10);
   } else if (s_compass_data.compass_status == CompassStatusDataInvalid) {
-    ui_text(ctx, "FIG 8", cx, foot_y, 2, amber, w - 10);
+    draw_ftr(ctx, bounds, "FIG 8", cx, foot_y, 2, amber, w - 10);
   } else if (s_compass_data.compass_status == CompassStatusCalibrating) {
-    ui_text(ctx, "REFINE", cx, foot_y, 2, amber, w - 10);
+    draw_ftr(ctx, bounds, "REFINE", cx, foot_y, 2, amber, w - 10);
   } else if (s_compass_data.compass_status == CompassStatusCalibrated) {
-    ui_text(ctx, "READY", cx, foot_y, 2, cyan, w - 10);
+    draw_ftr(ctx, bounds, "READY", cx, foot_y, 2, cyan, w - 10);
   }
   bool can_lock = s_compass_data.compass_status != CompassStatusUnavailable &&
                   s_compass_data.compass_status != CompassStatusDataInvalid;
@@ -2020,23 +2086,24 @@ static __attribute__((noinline)) void draw_phone(GContext *ctx, GRect bounds) {
   GColor blue = col_c(0x0055FF, GColorBlack);
   GColor bg = s_phone_ringing ? coral : emerald;
   fill(ctx, bounds, bg, 0);
-  ui_text(ctx, "FIND PHONE", cx, (int16_t)(y0 + (IS_COMPACT ? 6 : 14)), 2, GColorWhite, w - 10);
+  draw_hdr(ctx, bounds, "FIND PHONE", cx, (int16_t)(y0 + (IS_COMPACT ? 6 : 14)), 2, GColorWhite, w - 10);
 
-  int16_t c1_y = (int16_t)(y0 + (IS_COMPACT ? 24 : 40));
-  int16_t c1_h = IS_COMPACT ? 68 : 96;
-  int16_t pad = PBL_IF_ROUND_ELSE(14, IS_COMPACT ? 6 : 10);
-  int16_t c3_pad = PBL_IF_ROUND_ELSE(24, pad);
-  fill(ctx, GRect(x0 + pad, c1_y, w - pad * 2, c1_h), GColorWhite, 7);
-  ui_text(ctx, s_phone_charging ? "CHARGING" : "BATTERY", cx, (int16_t)(c1_y + (IS_COMPACT ? 6 : 8)),
+  int16_t c1_y = (int16_t)(PBL_IF_ROUND_ELSE(48, y0 + (IS_COMPACT ? 24 : 40)));
+  int16_t c1_h = PBL_IF_ROUND_ELSE(102, IS_COMPACT ? 68 : 96);
+  int16_t pad = PBL_IF_ROUND_ELSE(10, IS_COMPACT ? 6 : 10);
+  int16_t c3_pad = PBL_IF_ROUND_ELSE(28, pad);
+  fill(ctx, GRect(x0 + pad, c1_y, w - pad * 2, c1_h), GColorWhite, PBL_IF_ROUND_ELSE(10, 7));
+  ui_text(ctx, s_phone_charging ? "CHARGING" : "BATTERY", cx, (int16_t)(c1_y + (IS_COMPACT ? 6 : 9)),
           IS_COMPACT ? 1 : 2, s_phone_charging ? emerald : col_gray(GColorDarkGray, GColorBlack), w - pad * 2 - 8);
   char val[24];
   if (s_phone_battery >= 0) snprintf(val, sizeof(val), "%d%%", (int)s_phone_battery);
   else snprintf(val, sizeof(val), "--%%");
-  ui_text(ctx, val, cx, (int16_t)(c1_y + (IS_COMPACT ? 19 : 29)), IS_COMPACT ? 3 : 4, GColorBlack, w - pad * 2 - 8);
+  ui_text(ctx, val, cx, (int16_t)(c1_y + (PBL_IF_ROUND_ELSE(32, IS_COMPACT ? 19 : 29))),
+          PBL_IF_ROUND_ELSE(5, IS_COMPACT ? 3 : 4), GColorBlack, w - pad * 2 - 8);
 
   int16_t bar_pad = IS_COMPACT ? 14 : 22;
   int16_t bar_w = (int16_t)(w - bar_pad * 2);
-  int16_t bar_y = (int16_t)(c1_y + c1_h - (IS_COMPACT ? 18 : 27));
+  int16_t bar_y = (int16_t)(c1_y + c1_h - (IS_COMPACT ? 18 : 25));
   int16_t bar_h = IS_COMPACT ? 10 : 14;
   fill(ctx, GRect(x0 + bar_pad, bar_y, bar_w, bar_h), col_gray(GColorLightGray, GColorBlack), 3);
 #if !defined(PBL_COLOR)
@@ -2050,8 +2117,8 @@ static __attribute__((noinline)) void draw_phone(GContext *ctx, GRect bounds) {
   }
 
   int16_t c2_y = (int16_t)(c1_y + c1_h + (IS_COMPACT ? 6 : 8));
-  int16_t c2_h = IS_COMPACT ? 28 : 36;
-  fill(ctx, GRect(x0 + pad, c2_y, w - pad * 2, c2_h), GColorWhite, 7);
+  int16_t c2_h = PBL_IF_ROUND_ELSE(38, IS_COMPACT ? 28 : 36);
+  fill(ctx, GRect(x0 + pad, c2_y, w - pad * 2, c2_h), GColorWhite, 8);
   draw_bt_rune(ctx, (int16_t)(x0 + pad + 12), (int16_t)(c2_y + c2_h / 2),
                s_bt_connected ? blue : col_gray(GColorDarkGray, GColorBlack));
   draw_text(ctx, s_bt_connected ? "LINKED" : "OFFLINE", s_font_14_bold,
@@ -2066,12 +2133,12 @@ static __attribute__((noinline)) void draw_phone(GContext *ctx, GRect bounds) {
   }
 
   int16_t c3_y = (int16_t)(c2_y + c2_h + (IS_COMPACT ? 6 : 8));
-  int16_t c3_h = IS_COMPACT ? 26 : 30;
+  int16_t c3_h = PBL_IF_ROUND_ELSE(32, IS_COMPACT ? 26 : 30);
   bool perm_needed = s_bt_connected && is_perm_status(s_phone_status);
   if (perm_needed) {
     draw_perm_banner(ctx, GRect(x0 + c3_pad, c3_y - 2, (int16_t)(w - c3_pad * 2), IS_COMPACT ? 28 : 38));
   } else {
-    fill(ctx, GRect(x0 + c3_pad, c3_y, w - c3_pad * 2, c3_h), col_c(0x000000, GColorWhite), 7);
+    fill(ctx, GRect(x0 + c3_pad, c3_y, w - c3_pad * 2, c3_h), col_c(0x000000, GColorWhite), 8);
     bool has_custom_status = s_phone_status[0] &&
                              strcmp(s_phone_status, "READY") != 0 &&
                              strcmp(s_phone_status, "WAITING") != 0;
@@ -2092,32 +2159,34 @@ static __attribute__((noinline)) void draw_phone(GContext *ctx, GRect bounds) {
 
 static __attribute__((noinline)) void draw_metronome(GContext *ctx, GRect bounds) {
   GRect area = content_area(bounds, true);
-  int16_t x0 = area.origin.x, y0 = area.origin.y, w = area.size.w, cx = (int16_t)(x0 + w / 2);
+  int16_t x0 = area.origin.x, y0 = area.origin.y, w = area.size.w;
+  int16_t cx = PBL_IF_ROUND_ELSE(117, (int16_t)(x0 + w / 2));
   GColor teal = col_c(0x00AAAA, GColorBlack);
   GColor yellow = col_c(0xFFCC00, GColorBlack);
   fill(ctx, bounds, teal, 0);
-  ui_text(ctx, "METRONOME", cx, (int16_t)(y0 + (IS_COMPACT ? 6 : 14)), 2, GColorWhite, w - 10);
+  draw_hdr(ctx, bounds, "METRONOME", cx, (int16_t)(y0 + (IS_COMPACT ? 6 : 14)), 2, GColorWhite, w - 10);
 
   int16_t dy = s_feedback == FEEDBACK_FIELD ? s_feedback_y : 0;
-  int16_t pad = IS_COMPACT ? 6 : 10;
-  int16_t card_y = (int16_t)(y0 + (IS_COMPACT ? 26 : 42) + dy);
-  int16_t card_h = IS_COMPACT ? 66 : 88;
-  fill(ctx, GRect(x0 + pad, card_y, w - pad * 2, card_h), GColorWhite, 8);
+  int16_t pad = PBL_IF_ROUND_ELSE(12, IS_COMPACT ? 6 : 10);
+  int16_t card_y = (int16_t)(PBL_IF_ROUND_ELSE(54, y0 + (IS_COMPACT ? 26 : 42)) + dy);
+  int16_t card_h = PBL_IF_ROUND_ELSE(112, IS_COMPACT ? 66 : 88);
+  fill(ctx, GRect(x0 + pad, card_y, w - pad * 2, card_h), GColorWhite, PBL_IF_ROUND_ELSE(12, 8));
   char val[16];
   snprintf(val, sizeof(val), "%u", (unsigned)s_metro.bpm);
-  ui_text(ctx, val, cx, (int16_t)(card_y + (IS_COMPACT ? 10 : 13)), IS_COMPACT ? 4 : 5, GColorBlack, w - pad * 2 - 8);
+  ui_text(ctx, val, cx, (int16_t)(card_y + (PBL_IF_ROUND_ELSE(16, IS_COMPACT ? 10 : 13))),
+          PBL_IF_ROUND_ELSE(6, IS_COMPACT ? 4 : 5), GColorBlack, w - pad * 2 - 8);
   ui_text(ctx, "BPM  4/4", cx, (int16_t)(card_y + card_h - (IS_COMPACT ? 18 : 28)),
           IS_COMPACT ? 1 : 2, col_gray(GColorDarkGray, GColorBlack), w - pad * 2 - 8);
 
   uint8_t active_beat = s_metro.running ? (uint8_t)((s_metro.beat + METRONOME_BEATS_PER_BAR - 1) % METRONOME_BEATS_PER_BAR) : 255;
-  int16_t step = IS_COMPACT ? 22 : 28;
+  int16_t step = PBL_IF_ROUND_ELSE(32, IS_COMPACT ? 22 : 28);
   int16_t start_x = (int16_t)(cx - step * 3 / 2);
-  int16_t dot_y = (int16_t)(y0 + (IS_COMPACT ? 114 : 156));
+  int16_t dot_y = (int16_t)(PBL_IF_ROUND_ELSE(194, y0 + (IS_COMPACT ? 114 : 156)));
   for (uint8_t i = 0; i < METRONOME_BEATS_PER_BAR; ++i) {
     bool lit = (i == active_beat);
     GPoint pt = GPoint(start_x + i * step, dot_y);
     graphics_context_set_fill_color(ctx, col_c(0x000000, GColorWhite));
-    graphics_fill_circle(ctx, pt, lit ? (IS_COMPACT ? 9 : 11) : (IS_COMPACT ? 6 : 8));
+    graphics_fill_circle(ctx, pt, lit ? (IS_COMPACT ? 9 : 12) : (IS_COMPACT ? 6 : 9));
     if (lit) {
       graphics_context_set_fill_color(ctx, i == 0 ? col_c(0xFFCC00, GColorBlack) : col_c(0xFFFFFF, GColorBlack));
       graphics_fill_circle(ctx, pt, IS_COMPACT ? 6 : 8);
@@ -2127,24 +2196,29 @@ static __attribute__((noinline)) void draw_metronome(GContext *ctx, GRect bounds
     }
   }
 
-  int16_t pill_y = (int16_t)(y0 + area.size.h - (IS_COMPACT ? 30 : 44));
-  int16_t pill_h = IS_COMPACT ? 24 : 30;
-  int16_t pill_pad = PBL_IF_ROUND_ELSE(22, IS_COMPACT ? 8 : 14);
-  fill(ctx, GRect(x0 + pill_pad, pill_y, w - pill_pad * 2, pill_h), col_c(0x000000, GColorWhite), 7);
 #ifdef PBL_SPEAKER
   const char *mode_lbl = metronome_model_mode_label(s_metro.mode);
 #else
   const char *mode_lbl = "VIBE ONLY";
 #endif
+#if defined(PBL_ROUND)
+  draw_ftr(ctx, bounds, mode_lbl, cx, 0, 2, yellow, w);
+#else
+  int16_t pill_y = (int16_t)(y0 + area.size.h - (IS_COMPACT ? 30 : 44));
+  int16_t pill_h = IS_COMPACT ? 24 : 30;
+  int16_t pill_pad = IS_COMPACT ? 8 : 14;
+  fill(ctx, GRect(x0 + pill_pad, pill_y, w - pill_pad * 2, pill_h), col_c(0x000000, GColorWhite), 7);
   ui_text(ctx, mode_lbl, cx, (int16_t)(pill_y + (pill_h - (IS_COMPACT ? 7 : 14)) / 2),
           IS_COMPACT ? 1 : 2, yellow, w - pill_pad * 2 - 8);
+#endif
 
   utility_rail(ctx, bounds, UI_PLUS, s_metro.running ? UI_PAUSE : UI_PLAY, UI_MINUS, false);
 }
 
 static __attribute__((noinline)) void draw_interval(GContext *ctx, GRect bounds) {
   GRect area = content_area(bounds, true);
-  int16_t y0 = area.origin.y, w = area.size.w, cx = (int16_t)(area.origin.x + w / 2);
+  int16_t y0 = area.origin.y, w = area.size.w;
+  int16_t cx = PBL_IF_ROUND_ELSE(117, (int16_t)(area.origin.x + w / 2));
   bool is_rest = interval_model_is_rest(&s_interval);
   bool is_done = s_interval.state == INTERVAL_COMPLETE;
   bool is_paused = interval_model_is_paused(&s_interval);
@@ -2152,7 +2226,7 @@ static __attribute__((noinline)) void draw_interval(GContext *ctx, GRect bounds)
   GColor accent = is_rest ? col_c(0x00AA55, GColorBlack) : col_c(0xFF5500, GColorBlack);
   fill(ctx, bounds, accent, 0);
   const char *label = is_done ? "DONE" : (is_rest ? "REST" : (s_interval.state == INTERVAL_IDLE ? "READY" : "WORK"));
-  ui_text(ctx, label, cx, (int16_t)(y0 + (IS_COMPACT ? 6 : 14)), 2, GColorWhite, w - 12);
+  draw_hdr(ctx, bounds, label, cx, (int16_t)(y0 + (IS_COMPACT ? 6 : 14)), 2, GColorWhite, w - 12);
 
   char sub[28] = "";
   uint8_t sub_sz = 1;
@@ -2164,12 +2238,12 @@ static __attribute__((noinline)) void draw_interval(GContext *ctx, GRect bounds)
     else if (s_interval.round < s_interval.total_rounds) snprintf(sub, sizeof(sub), "REST %u:%02u", (unsigned)(s_interval.rest_sec / 60), (unsigned)(s_interval.rest_sec % 60));
     else snprintf(sub, sizeof(sub), "FINAL");
   }
-  draw_radial_dial(ctx, GPoint(cx, (int16_t)(y0 + (IS_COMPACT ? 78 : 111))),
-                   IS_COMPACT ? 42 : 57, IS_COMPACT ? 4 : 5, remaining, s_interval.duration_sec,
+  draw_radial_dial(ctx, GPoint(cx, PBL_IF_ROUND_ELSE(122, (int16_t)(y0 + (IS_COMPACT ? 78 : 111)))),
+                   PBL_IF_ROUND_ELSE(74, IS_COMPACT ? 42 : 57), IS_COMPACT ? 4 : 6, remaining, s_interval.duration_sec,
                    is_done, sub, sub_sz, col_gray(GColorDarkGray, GColorBlack));
 
   char value[28];
-  int16_t dot_y = (int16_t)(y0 + area.size.h - (IS_COMPACT ? 32 : 39));
+  int16_t dot_y = (int16_t)(PBL_IF_ROUND_ELSE(212, y0 + area.size.h - (IS_COMPACT ? 32 : 39)));
   int16_t lbl_y = (int16_t)(y0 + area.size.h - (IS_COMPACT ? 18 : 25));
   if (interval_model_alarm_error()[0] && !is_done) {
     draw_text(ctx, interval_model_alarm_error(), s_font_14_bold,
@@ -2193,7 +2267,7 @@ static __attribute__((noinline)) void draw_interval(GContext *ctx, GRect bounds)
       }
     }
     snprintf(value, sizeof(value), "R%u/%u", (unsigned)s_interval.round, (unsigned)total_r);
-    ui_text(ctx, value, cx, lbl_y, 2, GColorWhite, w - 12);
+    draw_ftr(ctx, bounds, value, cx, lbl_y, 2, GColorWhite, w - 12);
   }
   UiIcon up = (is_running || is_paused) ? UI_NEXT : UI_NONE;
   UiIcon sel = is_running ? UI_PAUSE : UI_PLAY;
@@ -2204,7 +2278,7 @@ static __attribute__((noinline)) void draw_interval(GContext *ctx, GRect bounds)
 static __attribute__((noinline)) void draw_tip_row(GContext *ctx, GRect r, bool active,
                                                    GColor green, GColor row_bg,
                                                    const char *lbl, const char *val) {
-  fill(ctx, r, active ? green : row_bg, 6);
+  fill(ctx, r, active ? green : row_bg, PBL_IF_ROUND_ELSE(8, 6));
 #if !defined(PBL_COLOR)
   if (!active) {
     graphics_context_set_stroke_color(ctx, GColorBlack);
@@ -2214,31 +2288,31 @@ static __attribute__((noinline)) void draw_tip_row(GContext *ctx, GRect r, bool 
 #endif
   uint8_t l_sz = IS_COMPACT ? 1 : 2;
   uint8_t v_sz = IS_COMPACT ? 2 : 3;
-  ui_text_align(ctx, lbl, r.origin.x + 7, (int16_t)(r.origin.y + (r.size.h - l_sz * 7) / 2),
+  ui_text_align(ctx, lbl, r.origin.x + 8, (int16_t)(r.origin.y + (r.size.h - l_sz * 7) / 2),
                 l_sz, active ? GColorWhite : col_gray(GColorDarkGray, GColorBlack), 52, -1);
-  ui_text_align(ctx, val, r.origin.x + r.size.w - 7, (int16_t)(r.origin.y + (r.size.h - v_sz * 7) / 2),
+  ui_text_align(ctx, val, r.origin.x + r.size.w - 8, (int16_t)(r.origin.y + (r.size.h - v_sz * 7) / 2),
                 v_sz, active ? GColorWhite : GColorBlack, r.size.w - 48, 1);
 }
 
 static __attribute__((noinline)) void draw_tip(GContext *ctx, GRect bounds) {
   GRect area = content_area(bounds, true);
   int16_t x0 = area.origin.x, y0 = area.origin.y, w = area.size.w, cx = (int16_t)(x0 + w / 2);
-  int16_t full_w = bounds.size.w - ACTION_BAR_WIDTH;
+  int16_t full_w = PBL_IF_ROUND_ELSE(bounds.size.w, bounds.size.w - ACTION_BAR_WIDTH);
   GColor green = col_c(0x55AA00, GColorBlack);
   GColor lime = col_c(0xAAFF55, GColorWhite);
   GColor row_bg = col_c(0xEEEEEE, GColorWhite);
   int16_t dy = s_feedback == FEEDBACK_FIELD ? s_feedback_y : 0;
   fill(ctx, bounds, GColorWhite, 0);
-  int16_t hdr_h = (int16_t)(y0 + (IS_COMPACT ? 24 : 34));
+  int16_t hdr_h = (int16_t)(PBL_IF_ROUND_ELSE(42, y0 + (IS_COMPACT ? 24 : 34)));
   fill(ctx, GRect(0, 0, full_w, hdr_h), green, 0);
-  ui_text(ctx, "TIP & SPLIT", cx, (int16_t)(y0 + (IS_COMPACT ? 6 : 11)), IS_COMPACT ? 1 : 2, GColorWhite, w - 10);
+  draw_hdr(ctx, bounds, "TIP & SPLIT", cx, (int16_t)(y0 + (IS_COMPACT ? 6 : 11)), IS_COMPACT ? 1 : 2, GColorWhite, w - 10);
 
   char val[48];
-  int16_t pad = IS_COMPACT ? 5 : 10;
+  int16_t pad = PBL_IF_ROUND_ELSE(10, IS_COMPACT ? 5 : 10);
   int16_t rw = (int16_t)(w - pad * 2);
   int16_t y1 = (int16_t)(hdr_h + (IS_COMPACT ? 5 : 8));
-  int16_t h1 = IS_COMPACT ? 27 : 40;
-  int16_t h2 = IS_COMPACT ? 24 : 34;
+  int16_t h1 = PBL_IF_ROUND_ELSE(40, IS_COMPACT ? 27 : 40);
+  int16_t h2 = PBL_IF_ROUND_ELSE(36, IS_COMPACT ? 24 : 34);
   int16_t gap = IS_COMPACT ? 4 : 6;
 
   bool b_act = s_tip.active_field == TIP_FIELD_BILL;
@@ -2257,21 +2331,24 @@ static __attribute__((noinline)) void draw_tip(GContext *ctx, GRect bounds) {
   int32_t tip_c = tip_model_tip_cents(&s_tip);
   int32_t tot_c = s_tip.bill_cents + tip_c;
   int32_t ea_c = tip_model_per_person_cents(&s_tip);
-  int16_t tot_y = (int16_t)(y1 + h1 + h2 * 2 + gap * 3 + (IS_COMPACT ? 2 : 4));
-  int16_t tot_h = IS_COMPACT ? 42 : 48;
+  int16_t tot_y = (int16_t)(y1 + h1 + h2 * 2 + gap * 3 + (PBL_IF_ROUND_ELSE(4, IS_COMPACT ? 2 : 6)));
+  int16_t tot_h = PBL_IF_ROUND_ELSE(32, IS_COMPACT ? 42 : 48);
   int16_t tot_pad = PBL_IF_ROUND_ELSE(28, pad);
-  fill(ctx, GRect(x0 + tot_pad, tot_y, w - tot_pad * 2, tot_h), GColorBlack, 7);
+  fill(ctx, GRect(x0 + tot_pad, tot_y, w - tot_pad * 2, tot_h), GColorBlack, 8);
   snprintf(val, sizeof(val), "$%ld.%02ld EA", (long)(ea_c / 100), (long)(ea_c % 100));
-  ui_text(ctx, val, cx, (int16_t)(tot_y + (IS_COMPACT ? 5 : 7)), 2, lime, w - tot_pad * 2 - 8);
-  if (IS_COMPACT) {
-    snprintf(val, sizeof(val), "TOT $%ld.%02ld", (long)(tot_c / 100), (long)(tot_c % 100));
-    ui_text(ctx, val, cx, (int16_t)(tot_y + 26), 1, GColorWhite, w - tot_pad * 2 - 8);
-  } else {
-    snprintf(val, sizeof(val), "TIP $%ld.%02ld · TOT $%ld.%02ld",
-             (long)(tip_c / 100), (long)(tip_c % 100), (long)(tot_c / 100), (long)(tot_c % 100));
-    draw_text(ctx, val, s_font_14_bold, GRect(x0 + tot_pad + 2, tot_y + 26, w - tot_pad * 2 - 4, 18),
-              GTextAlignmentCenter, GColorLightGray);
-  }
+  ui_text(ctx, val, cx, (int16_t)(tot_y + (PBL_IF_ROUND_ELSE(9, IS_COMPACT ? 5 : 7))), 2, lime, w - tot_pad * 2 - 8);
+#if defined(PBL_ROUND)
+  snprintf(val, sizeof(val), "TOT $%ld.%02ld", (long)(tot_c / 100), (long)(tot_c % 100));
+  draw_ftr(ctx, bounds, val, cx, 0, 2, GColorDarkGray, w);
+#elif IS_COMPACT
+  snprintf(val, sizeof(val), "TOT $%ld.%02ld", (long)(tot_c / 100), (long)(tot_c % 100));
+  ui_text(ctx, val, cx, (int16_t)(tot_y + 26), 1, GColorWhite, w - tot_pad * 2 - 8);
+#else
+  snprintf(val, sizeof(val), "TIP $%ld.%02ld · TOT $%ld.%02ld",
+           (long)(tip_c / 100), (long)(tip_c % 100), (long)(tot_c / 100), (long)(tot_c % 100));
+  draw_text(ctx, val, s_font_14_bold, GRect(x0 + tot_pad + 2, tot_y + 26, w - tot_pad * 2 - 4, 18),
+            GTextAlignmentCenter, GColorLightGray);
+#endif
 
   utility_rail(ctx, bounds, UI_PLUS, UI_NEXT, UI_MINUS, false);
 }
@@ -2304,7 +2381,7 @@ static __attribute__((noinline)) void draw_world_clock(GContext *ctx, GRect boun
   int16_t home_off = world_clock_home_offset_min(now);
 
   fill(ctx, bounds, bg, 0);
-  ui_text(ctx, "WORLD CLOCK", cx, (int16_t)(y0 + (IS_COMPACT ? 6 : 14)), IS_COMPACT ? 1 : 2, GColorWhite, w - 10);
+  draw_hdr(ctx, bounds, "WORLD CLOCK", cx, (int16_t)(y0 + (IS_COMPACT ? 6 : 14)), IS_COMPACT ? 1 : 2, GColorWhite, w - 10);
 
   uint8_t sel = s_wc.selected < FLIP_WC_CITY_COUNT ? s_wc.selected : 0;
   uint8_t prev_sel = s_wc_prev_sel < FLIP_WC_CITY_COUNT ? s_wc_prev_sel : sel;
@@ -2345,9 +2422,9 @@ static __attribute__((noinline)) void draw_world_clock(GContext *ctx, GRect boun
     if (exp > 1000) exp = 1000;
 
     bool is_white = (i == sel && p >= 250) || (i == prev_sel && p < 250);
-    int16_t row_pad = PBL_IF_ROUND_ELSE((i == 2 ? 24 : pad), pad);
+    int16_t row_pad = PBL_IF_ROUND_ELSE((i == 2 ? 26 : pad), pad);
     GRect card = GRect(x0 + row_pad, ry, w - row_pad * 2, rh);
-    fill(ctx, card, is_white ? GColorWhite : sub_bg, is_white ? 8 : 6);
+    fill(ctx, card, is_white ? GColorWhite : sub_bg, is_white ? 10 : 8);
 #if !defined(PBL_COLOR)
     if (!is_white) {
       graphics_context_set_stroke_color(ctx, GColorWhite);
@@ -2359,16 +2436,16 @@ static __attribute__((noinline)) void draw_world_clock(GContext *ctx, GRect boun
 
     int16_t label_y = (int16_t)(ry + (IS_COMPACT ? 3 : 5) + 4 * (1000 - exp) / 1000);
     draw_text(ctx, s_settings.wc_label[i], s_font_14_bold,
-              GRect(card.origin.x + 7, label_y, card.size.w - 48, 18), GTextAlignmentLeft,
+              GRect(card.origin.x + 8, label_y, card.size.w - 48, 18), GTextAlignmentLeft,
               is_white ? bg : sub_txt);
 
     snprintf(val, sizeof(val), "%02u:%02u", (unsigned)v.hour24, (unsigned)v.minute);
     if (exp >= 550) {
       world_clock_format_offset(v.diff_min, off_buf, sizeof(off_buf));
-      ui_text_align(ctx, off_buf, card.origin.x + card.size.w - 7, (int16_t)(ry + (IS_COMPACT ? 6 : 9)),
+      ui_text_align(ctx, off_buf, card.origin.x + card.size.w - 8, (int16_t)(ry + (IS_COMPACT ? 6 : 9)),
                     1, is_white ? col_gray(GColorDarkGray, GColorBlack) : sub_txt, 46, 1);
-      int16_t time_y = (int16_t)(ry + (IS_COMPACT ? 22 : 33) + (1000 - exp) * 6 / 1000);
-      ui_text(ctx, val, cx, time_y, IS_COMPACT ? 3 : 4, is_white ? GColorBlack : GColorWhite, card.size.w - 10);
+      int16_t time_y = (int16_t)(ry + (PBL_IF_ROUND_ELSE(30, IS_COMPACT ? 22 : 33)) + (1000 - exp) * 6 / 1000);
+      ui_text(ctx, val, cx, time_y, PBL_IF_ROUND_ELSE(5, IS_COMPACT ? 3 : 4), is_white ? GColorBlack : GColorWhite, card.size.w - 10);
       if (rh >= (IS_COMPACT ? 58 : 78)) {
         int16_t sub_y = (int16_t)(ry + rh - (IS_COMPACT ? 14 : 20));
         if (s_wc.scrubbing) {

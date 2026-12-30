@@ -188,6 +188,60 @@ void ui_text(GContext *ctx, const char *text, int16_t x, int16_t y,
              uint8_t size, GColor color, int16_t max_width) {
   ui_text_align(ctx, text, x, y, size, color, max_width, 0);
 }
+#if defined(PBL_ROUND)
+void ui_text_curved(GContext *ctx, const char *text, GPoint center, int16_t radius,
+                    int16_t center_deg, uint8_t size, GColor color, bool bottom) {
+  if (!text || !*text || size == 0 || radius <= 0) return;
+  int32_t total_px = 0;
+  int16_t gap_x2 = (int16_t)((bottom ? 4 : 3) * size);
+  for (const char *p = text; *p; ++p) {
+    total_px += (int32_t)glyph(*p)->width * size * 2 + gap_x2;
+  }
+  total_px -= gap_x2;
+  if (total_px <= 0) return;
+
+  // TRIG_MAX_ANGLE / (2*pi) ~= 10430 (5215 in half-pixel units)
+  int32_t total_ang = total_px * 5215 / radius;
+  int32_t cur_ang = DEG_TO_TRIGANGLE(center_deg) + (bottom ? total_ang / 2 : -total_ang / 2);
+
+  graphics_context_set_fill_color(ctx, color);
+  int16_t dot = (int16_t)size;
+  int16_t half_dot = dot / 2;
+
+  for (const char *p = text; *p; ++p) {
+    const Glyph *g = glyph(*p);
+    int32_t ch_ang = (int32_t)g->width * size * 10430 / radius;
+    int32_t mid_ang = bottom ? (cur_ang - ch_ang / 2) : (cur_ang + ch_ang / 2);
+    int32_t sa = sin_lookup(mid_ang);
+    int32_t ca = cos_lookup(mid_ang);
+    int32_t tx = bottom ? -ca : ca;
+    int32_t ty = bottom ? -sa : sa;
+    int32_t dx_v = bottom ? sa : -sa;
+    int32_t dy_v = bottom ? -ca : ca;
+    int16_t cx0 = (int16_t)(center.x + (int32_t)radius * sa / TRIG_MAX_RATIO);
+    int16_t cy0 = (int16_t)(center.y - (int32_t)radius * ca / TRIG_MAX_RATIO);
+    int16_t gw_m1 = (int16_t)(g->width - 1);
+
+    for (uint8_t row = 0; row < 7; ++row) {
+      uint8_t bits = g->rows[row];
+      if (!bits) continue;
+      int32_t v_x2 = ((int32_t)row * 2 - 6) * size;
+      for (uint8_t col = 0; col < g->width; ++col) {
+        if (!(bits & (1u << (g->width - col - 1)))) continue;
+        int32_t u_x2 = ((int32_t)col * 2 - gw_m1) * size;
+        int16_t px = (int16_t)(cx0 + (u_x2 * tx + v_x2 * dx_v) / (TRIG_MAX_RATIO * 2));
+        int16_t py = (int16_t)(cy0 + (u_x2 * ty + v_x2 * dy_v) / (TRIG_MAX_RATIO * 2));
+        GRect drect = GRect(px - half_dot, py - half_dot, dot, dot);
+        if (s_clipping) grect_clip(&drect, &s_clip);
+        if (drect.size.w > 0 && drect.size.h > 0)
+          graphics_fill_rect(ctx, drect, 0, GCornerNone);
+      }
+    }
+    int32_t step_ang = ((int32_t)g->width * size * 2 + gap_x2) * 5215 / radius;
+    cur_ang += bottom ? -step_ang : step_ang;
+  }
+}
+#endif
 void ui_icon(GContext *ctx, UiIcon icon, GPoint center, uint8_t size, GColor color) {
   if ((unsigned)icon >= UI_NONE || size == 0) return;
   const IconGlyph *g = &s_icons[icon];
