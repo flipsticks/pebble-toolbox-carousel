@@ -1,8 +1,9 @@
 # Toolbox Carousel (FlipUtils) 2.4.0
 
-Added support for Pebble 2 Duo and Pebble Round 2 with layouts tailored to each display;
-Updated Settings to hide options not supported by your watch's hardware and list them under an Unavailable submenu;
-Misc memory and performance optimizations.
+Added support for Pebble 2 Duo (`flint`) and Pebble Round 2 (`gabbro`) alongside Pebble Time 2 (`emery`) — only Pebble Time 2 has been tested on physical hardware so far;
+Built bespoke Pebble Round 2 layouts with curved top/bottom bezel titles and footers, a curved right-edge action rail, and enlarged dials, cards, and icons;
+Updated Settings to automatically hide options unsupported by the connected watch's hardware (touch on Pebble 2 Duo, speaker chimes on Pebble Round 2) and list them under a collapsible "Unavailable on `<Watch>`" submenu;
+Optimised RAM footprint (~9.5 KB free heap on Pebble 2 Duo's 64 KB budget) and removed software 64-bit division helpers.
 
 # Toolbox Carousel (FlipUtils) 2.3.1
 
