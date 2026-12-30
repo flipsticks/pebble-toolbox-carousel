@@ -1157,7 +1157,7 @@ static __attribute__((noinline)) void draw_custom_icon(GContext *ctx, uint8_t ic
 #define WC_SMALL_H 28
 #define WC_GAP 4
 #elif defined(PBL_ROUND)
-#define CONTENT_X0_RAIL 16
+#define CONTENT_X0_RAIL 20
 #define CONTENT_X0_FULL 26
 #define CONTENT_Y0 12
 #define TIMER_MENU_TOP_Y 50
@@ -1182,7 +1182,7 @@ static __attribute__((noinline)) void draw_custom_icon(GContext *ctx, uint8_t ic
 
 static GRect content_area(GRect bounds, bool has_rail) {
   int16_t x0 = has_rail ? CONTENT_X0_RAIL : CONTENT_X0_FULL;
-  int16_t r_pad = has_rail ? PBL_IF_ROUND_ELSE(44, ACTION_BAR_WIDTH) : CONTENT_X0_FULL;
+  int16_t r_pad = has_rail ? PBL_IF_ROUND_ELSE(50, ACTION_BAR_WIDTH) : CONTENT_X0_FULL;
   return GRect(x0, CONTENT_Y0, (int16_t)(bounds.size.w - x0 - r_pad),
                (int16_t)(bounds.size.h - CONTENT_Y0 * 2));
 }
@@ -1361,14 +1361,14 @@ static __attribute__((noinline)) void utility_rail(GContext *ctx, GRect bounds, 
   UiIcon icons[] = {up, select, down};
 #if defined(PBL_ROUND)
   graphics_context_set_fill_color(ctx, GColorBlack);
-  graphics_fill_radial(ctx, bounds, GOvalScaleModeFitCircle, 30,
-                       DEG_TO_TRIGANGLE(46), DEG_TO_TRIGANGLE(134));
+  graphics_fill_radial(ctx, bounds, GOvalScaleModeFitCircle, 26,
+                       DEG_TO_TRIGANGLE(54), DEG_TO_TRIGANGLE(126));
   if (divider) {
     graphics_context_set_fill_color(ctx, GColorDarkGray);
-    graphics_fill_radial(ctx, grect_inset(bounds, GEdgeInsets(30)), GOvalScaleModeFitCircle, 1,
-                         DEG_TO_TRIGANGLE(46), DEG_TO_TRIGANGLE(134));
+    graphics_fill_radial(ctx, grect_inset(bounds, GEdgeInsets(26)), GOvalScaleModeFitCircle, 1,
+                         DEG_TO_TRIGANGLE(54), DEG_TO_TRIGANGLE(126));
   }
-  static const int16_t k_degs[3] = {64, 90, 116};
+  static const int16_t k_degs[3] = {66, 90, 114};
   int16_t rcx = bounds.size.w / 2, rcy = bounds.size.h / 2;
   for (uint8_t i = 0; i < 3; ++i) {
     bool held = (s_rail_held_mask & (uint8_t)(1u << i)) != 0;
@@ -1379,8 +1379,8 @@ static __attribute__((noinline)) void utility_rail(GContext *ctx, GRect bounds, 
     }
     int16_t nudge = flip_rail_nudge_x(held, elapsed);
     int32_t ang = DEG_TO_TRIGANGLE(k_degs[i]);
-    int16_t ix = (int16_t)(rcx + (int32_t)114 * sin_lookup(ang) / TRIG_MAX_RATIO + nudge);
-    int16_t iy = (int16_t)(rcy - (int32_t)114 * cos_lookup(ang) / TRIG_MAX_RATIO);
+    int16_t ix = (int16_t)(rcx + (int32_t)116 * sin_lookup(ang) / TRIG_MAX_RATIO + nudge);
+    int16_t iy = (int16_t)(rcy - (int32_t)116 * cos_lookup(ang) / TRIG_MAX_RATIO);
     ui_icon(ctx, icons[i], GPoint(ix, iy), 18, GColorWhite);
   }
 #else
@@ -2091,7 +2091,7 @@ static __attribute__((noinline)) void draw_phone(GContext *ctx, GRect bounds) {
   int16_t c1_y = (int16_t)(PBL_IF_ROUND_ELSE(48, y0 + (IS_COMPACT ? 24 : 40)));
   int16_t c1_h = PBL_IF_ROUND_ELSE(102, IS_COMPACT ? 68 : 96);
   int16_t pad = PBL_IF_ROUND_ELSE(10, IS_COMPACT ? 6 : 10);
-  int16_t c3_pad = PBL_IF_ROUND_ELSE(28, pad);
+  int16_t c3_pad = PBL_IF_ROUND_ELSE(22, pad);
   fill(ctx, GRect(x0 + pad, c1_y, w - pad * 2, c1_h), GColorWhite, PBL_IF_ROUND_ELSE(10, 7));
   ui_text(ctx, s_phone_charging ? "CHARGING" : "BATTERY", cx, (int16_t)(c1_y + (IS_COMPACT ? 6 : 9)),
           IS_COMPACT ? 1 : 2, s_phone_charging ? emerald : col_gray(GColorDarkGray, GColorBlack), w - pad * 2 - 8);
@@ -2333,7 +2333,7 @@ static __attribute__((noinline)) void draw_tip(GContext *ctx, GRect bounds) {
   int32_t ea_c = tip_model_per_person_cents(&s_tip);
   int16_t tot_y = (int16_t)(y1 + h1 + h2 * 2 + gap * 3 + (PBL_IF_ROUND_ELSE(4, IS_COMPACT ? 2 : 6)));
   int16_t tot_h = PBL_IF_ROUND_ELSE(32, IS_COMPACT ? 42 : 48);
-  int16_t tot_pad = PBL_IF_ROUND_ELSE(28, pad);
+  int16_t tot_pad = PBL_IF_ROUND_ELSE(24, pad);
   fill(ctx, GRect(x0 + tot_pad, tot_y, w - tot_pad * 2, tot_h), GColorBlack, 8);
   snprintf(val, sizeof(val), "$%ld.%02ld EA", (long)(ea_c / 100), (long)(ea_c % 100));
   ui_text(ctx, val, cx, (int16_t)(tot_y + (PBL_IF_ROUND_ELSE(9, IS_COMPACT ? 5 : 7))), 2, lime, w - tot_pad * 2 - 8);
